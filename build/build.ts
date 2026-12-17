@@ -163,7 +163,9 @@ function getProdHtml(bundledJs: string) {
 function getSSEAutoReloadScript() {
 		return `
 <script>
-new EventSource('/events').addEventListener('change', (e) => location.reload())
+new EventSource('/events').addEventListener('change', (e) => {
+	window.onHotReload()
+})
 </script>
 `;
 }

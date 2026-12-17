@@ -112,4 +112,5 @@ export const EL = {
     VAR: { val: "var" },
     VIDEO: { val: "video" },
     WBR: { val: "wbr" },
+    NONE: { val: "" },
 } as const;

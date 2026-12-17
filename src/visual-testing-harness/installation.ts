@@ -1,4 +1,4 @@
-import { el, im, ImCache, ImCacheRerenderFn, imdom } from "imcf";
+import { el, HotReloadHint, im, ImCache, ImCacheRerenderFn, imdom } from "imcf";
 import { BLOCK, CENTER, COL, cssVars, imui, NA, NONE, PX, ROW, STRETCH, VH } from "imcf/im-ui";
 import { imButtonIsClicked } from "imcf/im-ui/components/button";
 import { imCodeViewer } from "im-code-viewer";
@@ -157,28 +157,42 @@ function formatCode(fnSource: string, srcTabSize: number): string[] {
 
 function imRenderWithErrorBoundary2(
     c: ImCache,
-    test: (c: ImCache) => void
+    test: (c: ImCache) => void,
 ) {
-    im.Switch(c, test); {
-        const tryState = im.Try(c); try {
-            const { err, recover } = tryState;
-            if (im.If(c) && !err) {
-                test(c);
-            } else {
-                im.IfElse(c);
+    const state = im.GetInline(c, imRenderWithErrorBoundary2) ??
+        im.Set(c, { prev: test });
+    if (state.prev !== test) {
+        const e = im.getCurrentCacheEntries(c);
+        im.cacheEntriesOnDestroy(c, e);
 
-                imui.Begin(c, BLOCK); {
-                    imdom.Str(c, "An error occured while rendering your component: ");
-                    if (imButtonIsClicked(c, "Try again")) {
-                        recover();
-                    }
-                } imui.End(c);
-                imui.Begin(c, BLOCK); {
-                    imdom.Str(c, err);
-                } imui.End(c);
-            } im.IfEnd(c);
-        } catch (err) {
-            im.Catch(c, tryState, err);
-        } im.TryEnd(c, tryState);
-    } im.SwitchEnd(c);
+        const prevLength = ("" + state.prev).length;
+        state.prev = test;
+        const currLength = ("" + test).length;
+
+        const hotReloadHint = 
+            currLength > prevLength ? im.HOT_RELOAD_ADDED : 
+            currLength < prevLength ? im.HOT_RELOAD_REMOVED : im.HOT_RELOAD_UNKNOWN; 
+        im.setHotReloadHint(hotReloadHint)
+    }
+
+    const tryState = im.Try(c); try {
+        const { err, recover } = tryState;
+        if (im.If(c) && !err) {
+            test(c);
+        } else {
+            im.IfElse(c);
+
+            imui.Begin(c, BLOCK); {
+                imdom.Str(c, "An error occured while rendering your component: ");
+                if (imButtonIsClicked(c, "Try again")) {
+                    recover();
+                }
+            } imui.End(c);
+            imui.Begin(c, BLOCK); {
+                imdom.Str(c, err);
+            } imui.End(c);
+        } im.IfEnd(c);
+    } catch (err) {
+        im.Catch(c, tryState, err);
+    } im.TryEnd(c, tryState);
 }

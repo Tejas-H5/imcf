@@ -4,14 +4,19 @@ Now that you've completed every tutorial, you're well on your way to becoming go
     emperor of frontend UI web-dev. 
 Time to start building!
 
+## Currently working on
+
+#list[
+- Hot module reload
+    This is probably the closest thing in the non-AI world that gives me the feeling of 
+    using AI.
+    I used to think it didnt matter too much but I think its very important, so I'll try 
+    to add it.
+]
+
 ## Future scope
 
 #list[
-- Hot module reload (or another solution to this problem). 
-    The stuff I work on right now is all local-first. This means that the
-        software loads fast, and can read/write it's state whenever it wants.
-    This also means that the framework won't be suited to debugging web apps, where your
-        site might populate after some back and forth with a server.
 - The global event system currently doesn't work well for mobile/touch interactions, need to fix that
 - In the future, I plan on making a static analysis tool (probably just an eslint rule) that matches imXBegin and imXEnd 
     and lets you know at compile time if these opening/closing pairs are matching or not. 

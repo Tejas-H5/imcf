@@ -20,7 +20,7 @@ export function newVisualTest(
     return { name, code };
 }
 
-const SIDEBAR_OPEN_TRIGGER_THRESHOLD = 0.03;
+const SIDEBAR_OPEN_TRIGGER_THRESHOLD = 0.07;
 
 export function newVisualTestFromBlogLang(markup: string, modules: Module[]) {
     const post = bl.parse(markup);
@@ -156,7 +156,7 @@ export function imVisualTestHarness(
     s.tests = tests;
 
     const currentTestName = queryParams.get("test");
-    if (im.Memo(c, currentTestName)) {
+    if (im.Memo(c, currentTestName) | im.Memo(c, s)) {
         const wantedTest = tests.find(test => test.name === currentTestName);
         if (wantedTest) {
             setCurrentTest(s, wantedTest, false);
@@ -168,7 +168,7 @@ export function imVisualTestHarness(
     let scrollView;
     let scrolledToTop = false;
 
-    const root = imui.Begin(c, COL); imui.Flex(c); {
+    imui.Begin(c, COL); imui.Flex(c); {
         const { size } = imdom.TrackSize(c);
 
         if (im.If(c) && !s.currentTest) {
@@ -272,7 +272,7 @@ export function imVisualTestHarness(
         } im.IfEnd(c);
     } imui.End(c);
 
-    if (im.Memo(c, s.installations.length > 0)) {
+    if (im.Memo(c, s.installations.length > 0) | im.Memo(c, s)) {
         const hash = decodeURIComponent(window.location.hash).substring("#".length);
         console.log(hash, s.installations.map(i => i.hash))
         const installation = s.installations.find(i => i.hash === hash);
@@ -309,7 +309,7 @@ export function imRenderWithErrorBoundary(
     harness: VisualTestHarnessState,
     test: (c: ImCache, harness: VisualTestHarnessState) => void
 ) {
-    im.Switch(c, test, im.CACHED); {
+    im.Switch(c, test.name, im.CACHED); {
         const tryState = im.Try(c); try {
             const { err, recover } = tryState;
             if (im.If(c) && !err) {

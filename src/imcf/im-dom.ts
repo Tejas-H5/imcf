@@ -1,3 +1,4 @@
+import { imMain } from "examples/examples";
 import { assert } from "./assert";
 import { EL } from "./el";
 import { EL_SVG } from "./elsvg";
@@ -7,9 +8,6 @@ import { KEY } from "./key";
 
 ///////////////////////////
 // Global state !!!
-
-let globalEventSystem: GlobalEventSystem | undefined;
-let globalEventSystemRefCount = 0;
 
 let win = (typeof window === "undefined" ? undefined : window) as Window;
 let doc = (typeof document === "undefined" ? undefined : document) as Document;
@@ -52,7 +50,7 @@ export type DomAppender<E extends AppendableElement = AppendableElement> = {
     label?: string; // purely for debug
 
     root: E;
-    keyRef: KeyRef<string> | null; // Could be a key, or a dom element. Used to check pairs are linining up corectly.
+    keyRef: KeyRef<string>; // Could be a key, or a dom element. Used to check pairs are linining up corectly.
 
     /**
      * Set this to true manually when you want to manage the DOM children yourself.
@@ -91,11 +89,11 @@ function newDomAppender<E extends AppendableElement>(
     root: E,
     domRoot: DomAppender<ValidElement> | null,
     appendable: boolean,
+    keyRef: KeyRef<string>,
 ): DomAppender<E> {
     return {
         root,
-        keyRef: null,
-
+        keyRef: keyRef,
         isAppendable: appendable,
         parent: null,
         cursor: null,
@@ -295,8 +293,7 @@ function imElSvgCreate<K extends keyof SVGElementTagNameMap>(
         const svgElement = doc.createElementNS("http://www.w3.org/2000/svg", r.val);
         // Seems unnecessary. 
         // svgElement.setAttributeNS("http://www.w3.org/2000/xmlns/", "xmlns:xlink", "http://www.w3.org/1999/xlink");
-        childAppender = im.Set(c, newDomAppender(svgElement, appender.domRoot, true));
-        childAppender.keyRef = r;
+        childAppender = im.Set(c, newDomAppender(svgElement, appender.domRoot, true, r));
     }
 
     // make sure we're beginning the right thing
@@ -348,13 +345,17 @@ function imElCreate<K extends keyof HTMLElementTagNameMap>(
     if (childAppender === undefined) {
         const appender = getCurrentAppender(c);
         const element = doc.createElement(r.val);
-        childAppender = im.Set(c, newDomAppender(element, appender.domRoot, true));
-        childAppender.keyRef = r;
+        childAppender = im.Set(c, newDomAppender(element, appender.domRoot, true, r));
     }
 
     // TODO: support changing the type
     if (childAppender.keyRef !== r) {
-        throw new Error(`Expected ${r.val} here, but got ${childAppender.keyRef?.val} instead - ${im.CONDITIONAL_RENDERING_ERROR_MESSAGE}`);
+        if (childAppender.keyRef.val === r.val) {
+            // Slow path for hot-reload
+            childAppender.keyRef = r;
+        } else {
+            throw new Error(`Expected ${r.val} here, but got ${childAppender.keyRef?.val} instead - ${im.CONDITIONAL_RENDERING_ERROR_MESSAGE}`);
+        }
     }
 
     return childAppender;
@@ -380,7 +381,7 @@ const imElSvgEnd = imElEnd;
 function imRootBegin(c: ImCache, root: ValidElement) {
     let appender = im.Get(c, newDomAppender);
     if (appender === undefined) {
-        appender = im.Set(c, newDomAppender(root, null, true));
+        appender = im.Set(c, newDomAppender(root, null, true, el.NONE));
         appender.domRoot = appender;
     }
 
@@ -522,7 +523,8 @@ function imStr(c: ImCache, value: Stringifyable): Text {
     if (textNodeLeafAppender === undefined) textNodeLeafAppender = im.Set(c, newDomAppender(
         doc.createTextNode(""),
         appender,
-        false
+        false,
+        el.NONE,
     ));
 
     // The user can't select this text node if we're constantly setting it, so it's behind a cache
@@ -547,7 +549,8 @@ function imStrFmt<T>(c: ImCache, value: T, formatter: (val: T) => string): Text 
     if (textNodeLeafAppender === undefined) textNodeLeafAppender = im.Set(c, newDomAppender(
         doc.createTextNode(""),
         appender.domRoot,
-        false
+        false,
+        el.NONE
     ));
 
     const formatterChanged = im.Memo(c, formatter);
@@ -692,20 +695,15 @@ function imOn<K extends keyof HTMLElementEventMap>(
 
 function getMouse(): MouseState {
     // You need to initialize a global event system before you go getting it
-    assert(globalEventSystem !== undefined);
-    return globalEventSystem.mouse;
+    return getGlobalEventSystem().mouse;
 }
 
 function getKeyboard(): KeyboardState {
-    // You need to initialize a global event system before you go getting it
-    assert(globalEventSystem !== undefined);
-    return globalEventSystem.keyboard;
+    return getGlobalEventSystem().keyboard;
 }
 
 function getBlur(): boolean {
-    // You need to initialize a global event system before you go getting it
-    assert(globalEventSystem !== undefined);
-    return globalEventSystem.blur;
+    return getGlobalEventSystem().blur;
 }
 
 function hasMousePress(c: ImCache, el = getCurrentElement(c)): boolean {
@@ -807,8 +805,7 @@ export type GlobalEventSystem = {
 
 
 function isEventRerender(): boolean {
-    if (!globalEventSystem) return false;
-    return globalEventSystem.isRerendering;
+    return getGlobalEventSystem().isRerendering;
 }
 
 function findAndAddParentsToSet(el: ValidElement, elements: Set<ValidElement>) {
@@ -820,171 +817,6 @@ function findAndAddParentsToSet(el: ValidElement, elements: Set<ValidElement>) {
     }
 }
 
-function newImGlobalEventSystem(c: ImCache): GlobalEventSystem {
-    const keyboard: KeyboardState = {
-        keyDown: null,
-        keyUp: null,
-        keys: newKeysState(),
-    };
-
-    const mouse: MouseState = {
-        ev: null,
-
-        leftMouseButton: false,
-        middleMouseButton: false,
-        rightMouseButton: false,
-
-        dx: 0,
-        dy: 0,
-        // By making the initial position offscreen, the mouse 
-        // doesn't hover any UI element on page-load
-        x: -1,
-        y: -1,
-        xLast: -1,
-        yLast: -1,
-
-        scrollWheel: 0,
-
-        mouseDownElements: new Set<ValidElement>(),
-        mouseUpElements: new Set<ValidElement>(),
-        mouseClickElements: new Set<ValidElement>(),
-        mouseDoubleClickElements: new Set<ValidElement>(),
-        mouseOverElements: new Set<ValidElement>(),
-        lastMouseOverElement: null,
-    };
-
-    function handleMouseMove(e: MouseEvent) {
-        mouse.ev = e;
-        mouse.xLast = mouse.x;
-        mouse.yLast = mouse.y;
-        mouse.x = e.clientX;
-        mouse.y = e.clientY;
-        if (mouse.xLast >= 0 && mouse.yLast >= 0) {
-            mouse.dx += mouse.x - mouse.xLast;
-            mouse.dy += mouse.y - mouse.yLast;
-        }
-
-        if (mouse.lastMouseOverElement !== e.target) {
-            mouse.lastMouseOverElement = e.target as ValidElement;
-            findAndAddParentsToSet(e.target as ValidElement, mouse.mouseOverElements);
-            return true;
-        }
-
-        return false
-    };
-
-    function updateMouseButtons(e: MouseEvent) {
-        mouse.leftMouseButton = Boolean(e.buttons & (1 << 0));
-        mouse.rightMouseButton = Boolean(e.buttons & (2 << 0));
-        mouse.middleMouseButton = Boolean(e.buttons & (3 << 0));
-    }
-
-    const eventSystem: GlobalEventSystem = {
-        rerender: () => {
-            eventSystem.isRerendering = true;
-            try {
-                eventSystem.dontClear = true;
-                im.rerenderCache(c)
-            } finally {
-                eventSystem.isRerendering = false;
-            }
-        },
-        isRerendering: false,
-        keyboard,
-        mouse,
-        blur: false,
-        dontClear: false,
-        // stored, so we can dispose them later if needed.
-        globalEventHandlers: {
-            mousedown: (e: MouseEvent) => {
-                updateMouseButtons(e);
-
-                findAndAddParentsToSet(e.target as ValidElement, mouse.mouseDownElements);
-                try {
-                    mouse.ev = e;
-                    eventSystem.rerender();
-                } finally {
-                    mouse.mouseDownElements.clear();
-                    mouse.ev = null;
-                }
-            },
-            mouseclick: (e) => {
-                findAndAddParentsToSet(e.target as ValidElement, mouse.mouseClickElements);
-                try {
-                    mouse.ev = e;
-                    eventSystem.rerender();
-                } finally {
-                    mouse.mouseClickElements.clear();
-                    mouse.ev = null;
-                }
-            },
-            mousedblclick: (e) => {
-                findAndAddParentsToSet(e.target as ValidElement, mouse.mouseDoubleClickElements);
-                try {
-                    mouse.ev = e;
-                    eventSystem.rerender();
-                } finally {
-                    mouse.mouseDoubleClickElements.clear();
-                    mouse.ev = null;
-                }
-            },
-            mousemove: (e) => {
-                updateMouseButtons(e);
-
-                if (handleMouseMove(e) === true) {
-                    eventSystem.rerender();
-                    mouse.ev = null;
-                }
-            },
-            mouseenter: (e) => {
-                if (handleMouseMove(e) === true) {
-                    eventSystem.rerender();
-                    mouse.ev = null;
-                }
-            },
-            mouseup: (e: MouseEvent) => {
-                updateMouseButtons(e);
-
-                findAndAddParentsToSet(e.target as ValidElement, mouse.mouseUpElements);
-                try {
-                    mouse.ev = e;
-                    eventSystem.rerender();
-                } finally {
-                    mouse.mouseUpElements.clear();
-                    mouse.ev = null;
-                }
-            },
-            wheel: (e: WheelEvent) => {
-                mouse.scrollWheel += e.deltaX + e.deltaY + e.deltaZ;
-                e.preventDefault();
-                if (!handleMouseMove(e) === true) {
-                    // rerender anwyway
-                    eventSystem.rerender();
-                }
-            },
-            keydown: (e: KeyboardEvent) => {
-                keyboard.keyDown = e;
-                updateKeysState(keyboard.keys, e, null, false);
-                eventSystem.rerender();
-            },
-            keyup: (e: KeyboardEvent) => {
-                keyboard.keyUp = e;
-                updateKeysState(keyboard.keys, null, e, false);
-                eventSystem.rerender();
-            },
-            blur: () => {
-                resetImMouseState(mouse);
-                resetImKeyboardState(keyboard);
-                eventSystem.blur = true;
-                updateKeysState(keyboard.keys, null, null, true);
-                eventSystem.rerender();
-            }
-        },
-    };
-
-    return eventSystem;
-}
-
 function resetImKeyboardState(keyboard: KeyboardState) {
     keyboard.keyDown = null
     keyboard.keyUp = null
@@ -993,36 +825,186 @@ function resetImKeyboardState(keyboard: KeyboardState) {
     updateKeysState(keys, null, null, true);
 }
 
+type WithEventSystem = { imcfGlobalEventSystem?: GlobalEventSystem };
+function getGlobalEventSystem(): GlobalEventSystem {
+    let eventSystem = (window as WithEventSystem).imcfGlobalEventSystem;
+    assert(!!eventSystem);
+    return eventSystem;
+}
+
 function imGlobalEventSystemBegin(c: ImCache): GlobalEventSystem {
-    let state = im.Get(c, newImGlobalEventSystem);
-    if (state === undefined) {
-        let eventSystem = globalEventSystem;
+    let eventSystem = (window as WithEventSystem).imcfGlobalEventSystem;
+    if (!eventSystem) {
+        const keyboard: KeyboardState = {
+            keyDown: null,
+            keyUp: null,
+            keys: newKeysState(),
+        };
 
-        // Can't make two of these
-        if (eventSystem === undefined) {
-            eventSystem = newImGlobalEventSystem(c);
-            adddocAndWindowEventListeners(eventSystem);
+        const mouse: MouseState = {
+            ev: null,
 
-            globalEventSystemRefCount++;
-            im.onImmediateModeBlockDestroyed(c, () => {
-                globalEventSystemRefCount--;
-                if (globalEventSystemRefCount === 0) {
-                    assert(!!eventSystem);
-                    removedocAndWindowEventListeners(eventSystem);
-                    globalEventSystem = undefined;
-                }
-            });
+            leftMouseButton: false,
+            middleMouseButton: false,
+            rightMouseButton: false,
+
+            dx: 0,
+            dy: 0,
+            // By making the initial position offscreen, the mouse 
+            // doesn't hover any UI element on page-load
+            x: -1,
+            y: -1,
+            xLast: -1,
+            yLast: -1,
+
+            scrollWheel: 0,
+
+            mouseDownElements: new Set<ValidElement>(),
+            mouseUpElements: new Set<ValidElement>(),
+            mouseClickElements: new Set<ValidElement>(),
+            mouseDoubleClickElements: new Set<ValidElement>(),
+            mouseOverElements: new Set<ValidElement>(),
+            lastMouseOverElement: null,
+        };
+
+        function handleMouseMove(e: MouseEvent) {
+            mouse.ev = e;
+            mouse.xLast = mouse.x;
+            mouse.yLast = mouse.y;
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+            if (mouse.xLast >= 0 && mouse.yLast >= 0) {
+                mouse.dx += mouse.x - mouse.xLast;
+                mouse.dy += mouse.y - mouse.yLast;
+            }
+
+            if (mouse.lastMouseOverElement !== e.target) {
+                mouse.lastMouseOverElement = e.target as ValidElement;
+                findAndAddParentsToSet(e.target as ValidElement, mouse.mouseOverElements);
+                return true;
+            }
+
+            return false
+        };
+
+        function updateMouseButtons(e: MouseEvent) {
+            mouse.leftMouseButton = Boolean(e.buttons & (1 << 0));
+            mouse.rightMouseButton = Boolean(e.buttons & (2 << 0));
+            mouse.middleMouseButton = Boolean(e.buttons & (3 << 0));
         }
 
-        state = im.Set(c, eventSystem);
-        globalEventSystem = state;
+        const newEventSystem: GlobalEventSystem = {
+            rerender: () => {
+                newEventSystem.isRerendering = true;
+                try {
+                    newEventSystem.dontClear = true;
+                    im.rerenderCache(c)
+                } finally {
+                    newEventSystem.isRerendering = false;
+                }
+            },
+            isRerendering: false,
+            keyboard,
+            mouse,
+            blur: false,
+            dontClear: false,
+            // stored, so we can dispose them later if needed.
+            globalEventHandlers: {
+                mousedown: (e: MouseEvent) => {
+                    updateMouseButtons(e);
+
+                    findAndAddParentsToSet(e.target as ValidElement, mouse.mouseDownElements);
+                    try {
+                        mouse.ev = e;
+                        newEventSystem.rerender();
+                    } finally {
+                        mouse.mouseDownElements.clear();
+                        mouse.ev = null;
+                    }
+                },
+                mouseclick: (e) => {
+                    findAndAddParentsToSet(e.target as ValidElement, mouse.mouseClickElements);
+                    try {
+                        mouse.ev = e;
+                        newEventSystem.rerender();
+                    } finally {
+                        mouse.mouseClickElements.clear();
+                        mouse.ev = null;
+                    }
+                },
+                mousedblclick: (e) => {
+                    findAndAddParentsToSet(e.target as ValidElement, mouse.mouseDoubleClickElements);
+                    try {
+                        mouse.ev = e;
+                        newEventSystem.rerender();
+                    } finally {
+                        mouse.mouseDoubleClickElements.clear();
+                        mouse.ev = null;
+                    }
+                },
+                mousemove: (e) => {
+                    updateMouseButtons(e);
+
+                    if (handleMouseMove(e) === true) {
+                        newEventSystem.rerender();
+                        mouse.ev = null;
+                    }
+                },
+                mouseenter: (e) => {
+                    if (handleMouseMove(e) === true) {
+                        newEventSystem.rerender();
+                        mouse.ev = null;
+                    }
+                },
+                mouseup: (e: MouseEvent) => {
+                    updateMouseButtons(e);
+
+                    findAndAddParentsToSet(e.target as ValidElement, mouse.mouseUpElements);
+                    try {
+                        mouse.ev = e;
+                        newEventSystem.rerender();
+                    } finally {
+                        mouse.mouseUpElements.clear();
+                        mouse.ev = null;
+                    }
+                },
+                wheel: (e: WheelEvent) => {
+                    mouse.scrollWheel += e.deltaX + e.deltaY + e.deltaZ;
+                    e.preventDefault();
+                    if (!handleMouseMove(e) === true) {
+                        // rerender anwyway
+                        newEventSystem.rerender();
+                    }
+                },
+                keydown: (e: KeyboardEvent) => {
+                    keyboard.keyDown = e;
+                    updateKeysState(keyboard.keys, e, null, false);
+                    newEventSystem.rerender();
+                },
+                keyup: (e: KeyboardEvent) => {
+                    keyboard.keyUp = e;
+                    updateKeysState(keyboard.keys, null, e, false);
+                    newEventSystem.rerender();
+                },
+                blur: () => {
+                    resetImMouseState(mouse);
+                    resetImKeyboardState(keyboard);
+                    newEventSystem.blur = true;
+                    updateKeysState(keyboard.keys, null, null, true);
+                    newEventSystem.rerender();
+                }
+            },
+        };
+        (window as WithEventSystem).imcfGlobalEventSystem = newEventSystem
+        eventSystem = newEventSystem;
+        adddocAndWindowEventListeners(eventSystem);
     }
 
-    return state;
+    return eventSystem;
 }
 
 function imGlobalEventSystemEnd(_c: ImCache) {
-    assert(globalEventSystem !== undefined);
+    const globalEventSystem = getGlobalEventSystem();
 
     updateMouseState(globalEventSystem.mouse);
     updateKeysState(globalEventSystem.keyboard.keys, null, null, false);
@@ -1465,20 +1447,51 @@ function isLetterHeld(letter: string, keysState = getKeyboard()): boolean {
 }
 
 type AnimationLoop = {
+    imMain: (c: ImCache, isFrame: boolean) => void;
     isRendering: boolean;
     stopRendering: boolean;
     c: ImCache;
 };
 
-function startAnimationLoop(root: HTMLElement, imFn: ImCacheRerenderFn): AnimationLoop {
-    const c = im.newCache();
-    const anim: AnimationLoop = {
-        isRendering: false,
-        stopRendering: false,
-        c,
-    };
+function startAnimationLoop(root: HTMLElement, imNewRenderFunction: ImCacheRerenderFn): AnimationLoop {
+    type WindowWithLoop = { imcfAnimationLoop?: AnimationLoop };
+    let anim = (window as WindowWithLoop).imcfAnimationLoop;
+    if (anim) {
+        console.log("Hot reloading...");
 
-    const imMain = (c: ImCache, isFrame = false) => {
+        // Clean up after the last state. Run them destructors.
+        im.cacheEntriesOnDestroy(anim.c, anim.c.rootEntries);
+    } else {
+        const c = im.newCache();
+        const newAnim: AnimationLoop = {
+            isRendering: false,
+            stopRendering: false,
+            imMain: () => {},
+            c,
+        };
+        (window as WindowWithLoop).imcfAnimationLoop = newAnim;
+        anim = newAnim;
+
+        function eventRerenderFn(c: ImCache) {
+            newAnim.imMain(c, false);
+        }
+        const immediateModeCache = newAnim.c;
+        im.setRenderFn(immediateModeCache, eventRerenderFn);
+
+        /**
+         * It's pretty important that no-one else calls rerenderFn anywhere else.
+         * If they did, we would get two concurrent renderings happening at once,
+         * which would continue splitting infinitely.
+         */
+        const rerenderFn = () => {
+            newAnim.imMain(c, true);
+            requestAnimationFrame(rerenderFn);
+        }
+        console.log("Starting new animation loop");
+        requestAnimationFrame(rerenderFn);
+    }
+
+    anim.imMain = (c: ImCache, isFrame = false) => {
         if (anim.stopRendering === true) {
             return;
         }
@@ -1495,9 +1508,10 @@ function startAnimationLoop(root: HTMLElement, imFn: ImCacheRerenderFn): Animati
         anim.isRendering = true;
 
         try {
+            anim.imMain(c, isFrame);
             im.CacheBegin(c, isFrame); {
                 imdom.Begin(c, root); {
-                    imFn(c);
+                    imNewRenderFunction(c);
                 } imdom.End(c, root);
             } im.CacheEnd(c);
 
@@ -1516,23 +1530,6 @@ function startAnimationLoop(root: HTMLElement, imFn: ImCacheRerenderFn): Animati
         }
     };
 
-    function eventRerenderFn() {
-        imMain(c, false);
-    }
-
-    im.setRenderFn(c, eventRerenderFn);
-
-    /**
-     * It's pretty important that no-one else calls rerenderFn anywhere else.
-     * If they did, we would get two concurrent renderings happening at once,
-     * which would continue splitting infinitely.
-     */
-    function rerenderFn() {
-        imMain(c, true);
-        requestAnimationFrame(rerenderFn);
-    }
-    requestAnimationFrame(rerenderFn);
-
     return anim;
 }
 
@@ -1546,11 +1543,30 @@ export const imdom = {
     /** 
      * Main entrypoint into the framework:
      *
+     * ```ts
      * function imMain(c: ImCache) {
      *      // Your code here
      * }
      *
      * imdom.startAnimationLoop(document.body, imMain);
+     *
+     * // Generally you'll only ever call it once, but if you call this 
+     * // method a second time, we'll attempt to hot-update the 
+     * // animation loop with your new render method.
+     * // This only works because we store the animation loop state in 
+     * // the global `window` object. For example:
+     *  if (!IS_PROD) {
+	 *      window.onHotReload = async () => {
+	 *          const script = document.querySelector(`script[src^="/index.js"]`);
+	 *          assert(!!script);
+	 *          script.remove();
+     *
+	 *          const newScript = document.createElement("script");
+	 *          newScript.src = "/index.js";
+	 *          document.head.appendChild(newScript);
+     *      }
+     *  }
+     * ```
      **/
     startAnimationLoop,
 
@@ -1609,8 +1625,6 @@ export const imdom = {
     isKeyPressed, isKeyRepeated, isKeyPressedOrRepeated, isKeyReleased, isKeyHeld,
     isLetterPressed, isLetterRepeated, isLetterPressedOrRepeated, isLetterReleased, isLetterHeld,
 
-    /** Global event system - internal methods */
-    newImGlobalEventSystem,
     newKeysState,
     getNormalizedKey,
 } as const;
