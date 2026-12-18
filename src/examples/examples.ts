@@ -5,6 +5,7 @@ import { imVisualTestHarness, newVisualTestFromBlogLang, VisualTest } from "visu
 import overview from "./pages/overview.md";
 import installing from "./pages/installing.md";
 import theEnd from "./pages/the-end.md";
+import hotReloading from "./pages/hot-reloading.md";
 import tutorial0 from "./pages/tutorial-0.md";
 import tutorial1 from "./pages/tutorial-1-todo-list.md";
 import tutorial2 from "./pages/tutorial-2.md";
@@ -56,6 +57,7 @@ const modules = [
 const tests: VisualTest[] = [
     newVisualTestFromBlogLang(overview, modules),
     newVisualTestFromBlogLang(installing, modules),
+    newVisualTestFromBlogLang(hotReloading, modules),
     newVisualTestFromBlogLang(tutorial0, modules),
     newVisualTestFromBlogLang(tutorial1, modules),
     newVisualTestFromBlogLang(tutorial2, modules),

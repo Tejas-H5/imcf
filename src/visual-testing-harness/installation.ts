@@ -162,8 +162,8 @@ function imRenderWithErrorBoundary2(
     const state = im.GetInline(c, imRenderWithErrorBoundary2) ??
         im.Set(c, { prev: test });
     if (state.prev !== test) {
-        const e = im.getCurrentCacheEntries(c);
-        im.cacheEntriesOnDestroy(c, e);
+        // const e = im.getCurrentCacheEntries(c);
+        // im.cacheEntriesOnDestroy(c, e);
 
         const prevLength = ("" + state.prev).length;
         state.prev = test;

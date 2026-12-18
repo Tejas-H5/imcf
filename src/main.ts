@@ -1,4 +1,4 @@
-import { imdom } from "imcf";
+import { im, imdom } from "imcf";
 import { imMain } from "./examples/examples";
 import { cssVars, imui, } from "./imcf/im-ui";
 import { assert } from "imcf/assert";
@@ -39,15 +39,13 @@ if (!import.meta.env.IS_PROD) {
 		const res = await fetch("/index.js")
 		const text = await res.text();
 
-		const NONE    = 0;
-		const ADDED   = 1;
-		const REMOVED = 2;
+		// Set the hot-reload hint *before* reloading the bundle.
 		if (window.scriptLength !== undefined) {
-			window.hotReloadHint = NONE;
+			im.setHotReloadHint(im.HOT_RELOAD_UNKNOWN);
 			if (text.length < window.scriptLength) {
-				window.hotReloadHint = REMOVED;
+				im.setHotReloadHint(im.HOT_RELOAD_REMOVED);
 			} else if (text.length > window.scriptLength) {
-				window.hotReloadHint = ADDED;
+				im.setHotReloadHint(im.HOT_RELOAD_ADDED);
 			}
 		}
 		window.scriptLength = text.length;

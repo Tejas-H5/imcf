@@ -6,7 +6,6 @@ interface ImportMeta {
 
 interface Window {
     onHotReload?: () => Promise<void>;
-    hotReloadHint?: number;
     scriptLength?: number;
     thing?: any;
 }

@@ -27,6 +27,7 @@ import { assert } from "./assert";
 
 
 export type ImCache = {
+    randomNumber: number;
     /** 
      * its pairs of [[typeId, value],...] but stored linearly.
      * this stack is orthogonal to the other imCacheEntries stack
@@ -64,6 +65,7 @@ function stubRenderFn() {
 function newCache(): ImCache {
     const rootEntries = newCacheEntries(INTERNAL_TYPE_CACHE);
     return {
+        randomNumber: Math.random(),
         parentStack: [],
         stack: [],
         rootEntries: rootEntries,
@@ -432,23 +434,11 @@ function popParent<T>(c: ImCache, type: TypeId<T>) {
     parents.pop();
 }
 
-function logHotReloadPatch(from: string, patchedItemName: string) {
-    // This is called within a temporary slow-path for hot reloading. If you're seeing heaps of these logs
-    // in the console, and you aren't doing hot-reloading, you may not be using `type` properly
-    console.log("Patched ", from, ":", patchedItemName, "!")
-}
-
 function getParent<T>(c: ImCache, type: TypeId<T>): T {
     const parents = c.parentStack;
 
-    if (parents[parents.length - 2] !== type) {
-        if ((parents[parents.length - 2] as TypeId<T>).name === type.name) {
-            parents[parents.length - 2] = type;
-
-            logHotReloadPatch("getParent", type.name);
-        } else {
-            throw new Error("Make sure you're calling this immediate-mode function within the scope for " + type.name);
-        }
+    if (!checkOrPatchTypeId(parents, parents.length - 2, type)) {
+        throw new Error("Make sure you're calling this immediate-mode function within the scope for " + type.name)
     }
 
     return parents[parents.length - 1] as T;
@@ -498,6 +488,7 @@ function imIsFirstRender(c: ImCache): boolean {
     if (e.prevFirstRenderQueryCount < e.firstRenderQueryCount) {
         e.prevFirstRenderQueryCount = e.firstRenderQueryCount;
         result = true;
+        console.log("Reset")
     }
 
     onMaybeStartedRenderingEntries(c, e);
@@ -557,24 +548,18 @@ function imGet<T>(
 
     const idx = e.idx;
     if (idx < e.entries.length) {
-        if (e.entries[idx] !== typeId) {
-            if ((e.entries[idx] as TypeId<T>).name === typeId.name) {
-                // Slow path for hot-reloading
-                e.entries[idx] = typeId;
-                logHotReloadPatch("imGet", typeId.name);
-            } else {
-                const expectedName = (e.entries[idx] as TypeId<any>).name;
-                let gotName = typeId.name;
-                let errorMessage;
+        if (!checkOrPatchTypeId(e.entries, idx, typeId)) {
+            const expectedName = (e.entries[idx] as TypeId<any>).name;
+            let gotName = typeId.name;
+            let errorMessage;
 
-                if (expectedName === gotName) {
-                    errorMessage = `Expected to populate this cache entry with type=${expectedName}, but got <same name, but new object reference>. Only functions that don't change can be used as typeIds. If you wrote some code like State(c, () => ({ ... })), consider using imGet/imSet directly instead.`
-                } else {
-                    errorMessage = `Expected to populate this cache entry with type=${expectedName}, but got ${gotName} . ${CONDITIONAL_RENDERING_ERROR_MESSAGE}`;
-                }
-                console.error(errorMessage, e.entries[idx], typeId);
-                throw new Error(errorMessage);
+            if (expectedName === gotName) {
+                errorMessage = `Expected to populate this cache entry with type=${expectedName}, but got <same name, but new object reference>. Only functions that don't change can be used as typeIds. If you wrote some code like State(c, () => ({ ... })), consider using imGet/imSet directly instead.`
+            } else {
+                errorMessage = `Expected to populate this cache entry with type=${expectedName}, but got ${gotName} . ${CONDITIONAL_RENDERING_ERROR_MESSAGE}`;
             }
+            console.error(errorMessage, e.entries[idx], typeId);
+            throw new Error(errorMessage);
         }
     } else if (idx === e.entries.length) {
         e.entries.push(typeId);
@@ -804,8 +789,8 @@ function recursivelyEnumerateEntries(e: ImCacheEntries, fn: (entries: ImCacheEnt
     if (shouldEnumerate) {
         for (let i = 0; i < e.entries.length; i += 2) {
             const t = e.entries[i];
-            const v = e.entries[i + 1];
             if (t === imImmediateModeBlockBegin) {
+                const v = e.entries[i + 1];
                 recursivelyEnumerateEntries(v as ImCacheEntries, fn);
             }
         }
@@ -849,16 +834,33 @@ function cacheEntriesRemoveEnumerator(entries: ImCacheEntries): boolean {
     return false;
 }
 
+function checkOrPatchTypeId<T>(entries: unknown[], index: number, t: TypeId<T>): boolean {
+    const tUnknown = entries[index];
+    if (t === tUnknown) {
+        return true;
+    }
+
+    if ((tUnknown as TypeId<unknown>).name === t.name) {
+        // slow path for hot-reload
+        entries[index] = t;
+        console.log("Patched " + t.name + "!")
+        return true;
+    }
+
+    return false;
+}
+
 function cacheEntriesOnDestroy(c: ImCache, e: ImCacheEntries) {
     // don't re-traverse these items.
     if (e.removeLevel < REMOVE_LEVEL_DESTROYED) {
         e.removeLevel               = REMOVE_LEVEL_DESTROYED;
         e.isInConditionalPathway    = false;
+        e.firstRenderQueryCount     = 0;
+        e.prevFirstRenderQueryCount = 0;
 
         for (let i = 0; i < e.entries.length; i += 2) {
-            const t = e.entries[i];
-            const v = e.entries[i + 1];
-            if (t === imImmediateModeBlockBegin) {
+            if (checkOrPatchTypeId(e.entries, i, imImmediateModeBlockBegin)) {
+                const v = e.entries[i + 1];
                 cacheEntriesOnDestroy(c, v as ImCacheEntries);
             }
         }
@@ -882,10 +884,6 @@ function cacheEntriesOnDestroy(c: ImCache, e: ImCacheEntries) {
             }
             e.destructors = undefined;
         }
-
-        // Allow im.IsFirstRender to work again
-        e.firstRenderQueryCount     = 0;
-        e.prevFirstRenderQueryCount = 0;
     }
 }
 
@@ -1089,8 +1087,8 @@ function __BlockArrayEnd(c: ImCache) {
         // These entries have left the conditional rendering pathway
         for (let i = idx + 2; i <= lastIdx; i += 2) {
             const t = e.entries[i];
-            const v = e.entries[i + 1];
             if (t === imImmediateModeBlockBegin) {
+                const v = e.entries[i + 1];
                 cacheEntriesOnRemove(v as ImCacheEntries);
             }
         }
@@ -1323,10 +1321,13 @@ export type HotReloadHint =
     | typeof HOT_RELOAD_ADDED
     | typeof HOT_RELOAD_REMOVED;
 
-let hotReloadHint = HOT_RELOAD_UNKNOWN;
-
+type WithHotReloadHint = { imcfHotReloadHint?: HotReloadHint };
 function setHotReloadHint(hint: HotReloadHint) {
-    hotReloadHint = hint;
+    (window as WithHotReloadHint).imcfHotReloadHint = hint;
+}
+
+function getHotReloadHint(): HotReloadHint {
+    return (window as WithHotReloadHint).imcfHotReloadHint ?? HOT_RELOAD_UNKNOWN;
 }
 
 export const im = {
@@ -1406,12 +1407,25 @@ export const im = {
     rerenderCache,               
     recursivelyEnumerateEntries, // Recursively enumerate your entries
 
-    // Useful to implement hot reload ig
-    cacheEntriesOnDestroy,       
-    HOT_RELOAD_UNKNOWN: HOT_RELOAD_UNKNOWN as HotReloadHint,
-    HOT_RELOAD_ADDED: HOT_RELOAD_ADDED as HotReloadHint,
-    HOT_RELOAD_REMOVED: HOT_RELOAD_REMOVED as HotReloadHint,
+    /**
+     * Due to the way this framework is written, hot-reloading to a new app
+     * with more or less immediate-mode state entries is ambiguous as to whether
+     * entries are added or removed. (React doesn't have this issue for example, because
+     * they just have two VDom objects that they can exhaustively diff. This 
+     * introduces another set of problems that I was trying to avoid with my approach).
+     * Here, you'll need to set a 'hot reload hint' to let the framework know if
+     * the update added things or removed things. 
+     * If your update added and removed things, then that isn't going to work
+     * and the mechanism will fall back to reloading the page.
+     * One way to tell if you added things or removed things is by checking
+     * if the lines of code increased or decreased when compared to the previous bundle. 
+     * This works well if you're saving extremely frequently, i.e after every new 
+     * addition or removal to the code.
+     */
     setHotReloadHint,
+    HOT_RELOAD_UNKNOWN: HOT_RELOAD_UNKNOWN as HotReloadHint,
+    HOT_RELOAD_ADDED:   HOT_RELOAD_ADDED as HotReloadHint,
+    HOT_RELOAD_REMOVED: HOT_RELOAD_REMOVED as HotReloadHint,
 
     ImmediateModeBlockBegin: imImmediateModeBlockBegin, // This is the typeId of an ImCacheEntries object
     ImmediateModeBlockEnd: imImmediateModeBlockEnd,
