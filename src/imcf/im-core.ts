@@ -89,7 +89,7 @@ function newCache(): ImCache {
 export type ImCacheEntries = {
     /** An array of pairs [[typeId<T>, T]|...] */
     entries: unknown[];
-    lastIdx: number;
+    idxPrev: number;
     idx: number;
 
     startedRendering: boolean;
@@ -372,7 +372,7 @@ function imCacheEntriesBegin<T>(
 
 function imCacheEntriesEnd(c: ImCache) {
     if (c.stack.length === 0) {
-        throw new Error("You've popped too many thigns off the stack!!!!");
+        throw new Error("You've popped too many things off the stack!!!!");
     }
 
     const entries = c.stack[c.stack.length - 1];
@@ -402,11 +402,11 @@ function imCacheEntriesEnd(c: ImCache) {
     }
 
     let idx = entries.idx;
-    const lastIdx = entries.lastIdx;
+    const lastIdx = entries.idxPrev;
     if (idx !== lastIdx) {
         if (lastIdx === -2) {
             // This was the first render. All g
-            entries.lastIdx = idx;
+            entries.idxPrev = idx;
         } else if (idx !== -2) {
             // This was not the first render...
             throw new Error("You should be rendering the same number of things in every render cycle");
@@ -426,14 +426,19 @@ function pushParent<T>(c: ImCache, type: TypeId<T>, val: T) {
 function popParent<T>(c: ImCache, type: TypeId<T>) {
     const parents = c.parentStack;
     assert(parents[parents.length - 2] === type);
-    parents.length -= 2;
+
+    // NOTE: this is apparently very slightly faster than parents.length - 2.
+    parents.pop();
+    parents.pop();
 }
 
 function getParent<T>(c: ImCache, type: TypeId<T>): T {
     const parents = c.parentStack;
 
-    // Make sure you're calling this immediate-mode function in the right context.
-    assert(parents[parents.length - 2] === type);
+    assert(parents.length > 0);
+    if (!checkOrPatchTypeId(parents, parents.length - 2, type)) {
+        throw new Error("Make sure you're calling this immediate-mode function within the scope for " + type.name)
+    }
 
     return parents[parents.length - 1] as T;
 }
@@ -541,18 +546,16 @@ function imGet<T>(
 
     const idx = e.idx;
     if (idx < e.entries.length) {
-        if (e.entries[idx] !== typeId) {
+        if (!checkOrPatchTypeId(e.entries, idx, typeId)) {
             const expectedName = (e.entries[idx] as TypeId<any>).name;
             let gotName = typeId.name;
             let errorMessage;
-            if (expectedName === gotName) {
-                errorMessage = `Expected to populate this cache entry with type=${expectedName}, but got <same name, but new object reference>. Only functions that don't change can be used as typeIds. If you wrote some code like State(c, () => ({ ... })), consider using imGet/imSet directly instead.`
-            } else {
-                errorMessage = `Expected to populate this cache entry with type=${expectedName}, but got ${gotName} . ${CONDITIONAL_RENDERING_ERROR_MESSAGE}`;
-            }
+
+            errorMessage = `Expected to populate this cache entry with type=${expectedName}, but got ${gotName} . ${CONDITIONAL_RENDERING_ERROR_MESSAGE}`;
             console.error(errorMessage, e.entries[idx], typeId);
             throw new Error(errorMessage);
         }
+
     } else if (idx === e.entries.length) {
         e.entries.push(typeId);
         e.entries.push(initialValue);
@@ -747,7 +750,8 @@ function imKeyedBegin(c: ImCache, key: ValidKey) {
 }
 
 function imKeyedEnd(c: ImCache) {
-    imImmediateModeBlockEnd(c, INTERNAL_TYPE_KEYED_BLOCK);
+    const e = getCurrentCacheEntries(c);
+    imImmediateModeBlockEnd(c, e, INTERNAL_TYPE_KEYED_BLOCK);
 }
 
 /**
@@ -781,8 +785,8 @@ function recursivelyEnumerateEntries(e: ImCacheEntries, fn: (entries: ImCacheEnt
     if (shouldEnumerate) {
         for (let i = 0; i < e.entries.length; i += 2) {
             const t = e.entries[i];
-            const v = e.entries[i + 1];
             if (t === imImmediateModeBlockBegin) {
+                const v = e.entries[i + 1];
                 recursivelyEnumerateEntries(v as ImCacheEntries, fn);
             }
         }
@@ -826,16 +830,39 @@ function cacheEntriesRemoveEnumerator(entries: ImCacheEntries): boolean {
     return false;
 }
 
+function checkOrPatchTypeId<T>(entries: unknown[], index: number, t: TypeId<T>): boolean {
+    const tUnknown = entries[index];
+    if (t === tUnknown) {
+        // This is what should get hit 99.999% of the time
+        return true;
+    }
+
+    assert(!!tUnknown)
+    if ((tUnknown as TypeId<unknown>).name === t.name) {
+        // slow path for hot-reload. If you're seeing this log and you aren't
+        // doing hot-reloading right now, or you are and you're seeing it
+        // every frame instead of once after the hot reload, then there's 
+        // a bug somewhere
+        entries[index] = t;
+        console.log("Patched " + t.name + "!")
+        return true;
+    }
+
+    return false;
+}
+
+
 function cacheEntriesOnDestroy(c: ImCache, e: ImCacheEntries) {
     // don't re-traverse these items.
     if (e.removeLevel < REMOVE_LEVEL_DESTROYED) {
         e.removeLevel = REMOVE_LEVEL_DESTROYED;
         e.isInConditionalPathway = false;
+        e.firstRenderQueryCount = 0;
+        e.prevFirstRenderQueryCount = 0;
 
         for (let i = 0; i < e.entries.length; i += 2) {
-            const t = e.entries[i];
-            const v = e.entries[i + 1];
-            if (t === imImmediateModeBlockBegin) {
+            if (checkOrPatchTypeId(e.entries, i, imImmediateModeBlockBegin)) {
+                const v = e.entries[i + 1];
                 cacheEntriesOnDestroy(c, v as ImCacheEntries);
             }
         }
@@ -865,7 +892,7 @@ function cacheEntriesOnDestroy(c: ImCache, e: ImCacheEntries) {
 function newCacheEntries(internalType: number): ImCacheEntries {
     return {
         idx: -2,
-        lastIdx: -2,
+        idxPrev: -2,
         removeLevel: REMOVE_LEVEL_DETATCHED,
         isInConditionalPathway: false,
         startedConditionallyRendering: false,
@@ -877,6 +904,27 @@ function newCacheEntries(internalType: number): ImCacheEntries {
         keyedMap: undefined,
         entries: [],
     }
+}
+
+function newCacheEntriesForHotReload(): ImCacheEntries {
+    // Arrays resize as needed, so they are ideal.
+    return newCacheEntries(INTERNAL_TYPE_ARRAY_BLOCK);
+}
+
+/**
+ * This block is very similar to {@link imFor}, but it shrinks
+ * when items are removed from the end, so you can remove stuff,
+ * hot-reload, then put something different on the end, hot-reload again.
+ */
+function imHotReloadBlockBegin(c: ImCache, e: ImCacheEntries) {
+    imCacheEntriesBegin(c, e, INTERNAL_TYPE_ARRAY_BLOCK);
+}
+
+function imHotReloadBlockEnd(c: ImCache, e: ImCacheEntries) {
+    __BlockArrayEnd(c, e);
+    // Unlike a for-loop, the hot-reload block should probably
+    // shrink itself so that we can put new items at a particular spot
+    e.entries.length = e.idxPrev + 2;
 }
 
 /**
@@ -893,9 +941,7 @@ function imImmediateModeBlockBegin(c: ImCache, internalType: number = INTERNAL_T
     return entries;
 }
 
-function imImmediateModeBlockEnd(c: ImCache, internalType: number = INTERNAL_TYPE_NORMAL_BLOCK) {
-    const e = getCurrentCacheEntries(c);
-
+function imImmediateModeBlockEnd(c: ImCache, e: ImCacheEntries, internalType: number = INTERNAL_TYPE_NORMAL_BLOCK) {
     if (e.internalType !== internalType) {
         const message = `Opening and closing blocks may not be lining up right. You may have missed or inserted some blocks by accident. `
             + "expected " + internalTypeToString(e.internalType) + ", got " + internalTypeToString(internalType);
@@ -973,7 +1019,8 @@ function imIfElse(c: ImCache): true {
 
 function imIfEnd(c: ImCache) {
     __BlockConditionalEnd(c);
-    __BlockArrayEnd(c);
+    const e = getCurrentCacheEntries(c)
+    __BlockArrayEnd(c, e);
 }
 
 /**
@@ -1023,8 +1070,10 @@ function imSwitch(c: ImCache, key: ValidKey, cached = im.NOT_CACHED) {
 }
 
 function imSwitchEnd(c: ImCache) {
-    imImmediateModeBlockEnd(c, INTERNAL_TYPE_KEYED_BLOCK);
-    imImmediateModeBlockEnd(c, INTERNAL_TYPE_SWITCH_BLOCK);
+    const keyedBlock = getCurrentCacheEntries(c);
+    imImmediateModeBlockEnd(c, keyedBlock, INTERNAL_TYPE_KEYED_BLOCK);
+    const switchBlock = getCurrentCacheEntries(c);
+    imImmediateModeBlockEnd(c, switchBlock, INTERNAL_TYPE_SWITCH_BLOCK);
 }
 
 function __BlockArrayBegin(c: ImCache) {
@@ -1042,7 +1091,7 @@ function __BlockConditionalEnd(c: ImCache) {
         cacheEntriesOnRemove(e);
     }
 
-    imImmediateModeBlockEnd(c, INTERNAL_TYPE_CONDITIONAL_BLOCK);
+    imImmediateModeBlockEnd(c, e, INTERNAL_TYPE_CONDITIONAL_BLOCK);
 }
 
 function imFor(c: ImCache) {
@@ -1050,35 +1099,38 @@ function imFor(c: ImCache) {
 }
 
 function imForEnd(c: ImCache) {
-    __BlockArrayEnd(c);
+    const e = getCurrentCacheEntries(c)
+    __BlockArrayEnd(c, e);
 }
 
-function __BlockArrayEnd(c: ImCache) {
-    const e = getCurrentCacheEntries(c)
-
+function __BlockArrayEnd(c: ImCache, e: ImCacheEntries) {
     const idx = e.idx;
-    const lastIdx = e.lastIdx;
+    const lastIdx = e.idxPrev;
     if (idx < lastIdx) {
         // These entries have left the conditional rendering pathway
         for (let i = idx + 2; i <= lastIdx; i += 2) {
             const t = e.entries[i];
-            const v = e.entries[i + 1];
             if (t === imImmediateModeBlockBegin) {
+                const v = e.entries[i + 1];
                 cacheEntriesOnRemove(v as ImCacheEntries);
             }
         }
     }
 
     // we allow growing or shrinking this kind of block in particular
-    e.lastIdx = idx;
+    e.idxPrev = idx;
 
-    imImmediateModeBlockEnd(c, INTERNAL_TYPE_ARRAY_BLOCK);
+    imImmediateModeBlockEnd(c, e, INTERNAL_TYPE_ARRAY_BLOCK);
 }
+
+type WithMemoConstant = { IM_MEMO_FIRST_EVER?: object; }
 
 /**
  * This is the initial value, so that anything, even `undefined`, can trigger Memo
  */
-const IM_MEMO_FIRST_EVER = {};
+const IM_MEMO_FIRST_EVER = (globalThis as WithMemoConstant).IM_MEMO_FIRST_EVER ?? {};
+(globalThis as WithMemoConstant).IM_MEMO_FIRST_EVER = IM_MEMO_FIRST_EVER;
+
 
 const MEMO_NOT_CHANGED = 0;
 /** returned by {@link imMemo} if the value changed */
@@ -1155,6 +1207,7 @@ function imMemo(c: ImCache, val: unknown = true): MemoResult {
      * thinking about how to coalesce multiple signals into one, and
      * the code ends up a lot more readable and reuseable.
      */
+
 
     let result: MemoResult = MEMO_NOT_CHANGED;
 
@@ -1262,7 +1315,7 @@ function imTryEnd(c: ImCache, tryState: TryState) {
     } else {
         const e = getCurrentCacheEntries(c);
         assert(e === tryState.entries);
-        imImmediateModeBlockEnd(c, INTERNAL_TYPE_TRY_BLOCK);
+        imImmediateModeBlockEnd(c, e, INTERNAL_TYPE_TRY_BLOCK);
     }
 }
 
@@ -1279,22 +1332,21 @@ function getRenderCount(c: ImCache) {
 }
 
 function setRenderFn(c: ImCache, imRenderFn: ImCacheRerenderFn) {
-    if (c.renderFn === stubRenderFn) {
-        c.renderFn = imRenderFn;
-    } else if (c.renderFn !== imRenderFn) {
-        console.log("hot-swapping render function");
+    c.renderFn = imRenderFn;
+}
 
-        cacheEntriesOnDestroy(c, c.rootEntries);
-        c.renderFn = imRenderFn;
+const HOT_RELOAD_UNKNOWN = 0;
+const HOT_RELOAD_ADDED   = 1;
+const HOT_RELOAD_REMOVED = 2;
 
-        try {
-            imRenderFn(c);
-        } catch {
-            c.rootEntries = newCacheEntries(INTERNAL_TYPE_CACHE);
-            // We are already about to renader to our cache, so we don't need to call
-            // imRenderFn(c); here
-        }
-    }
+export type HotReloadHint = 
+    | typeof HOT_RELOAD_UNKNOWN
+    | typeof HOT_RELOAD_ADDED
+    | typeof HOT_RELOAD_REMOVED;
+
+type WithHotReloadHint = { imcfHotReloadHint?: HotReloadHint };
+function setHotReloadHint(hint: HotReloadHint) {
+    (globalThis as WithHotReloadHint).imcfHotReloadHint = hint;
 }
 
 export const im = {
@@ -1373,6 +1425,13 @@ export const im = {
      */
     rerenderCache,               
     recursivelyEnumerateEntries, // Recursively enumerate your entries
+
+    // Useful for implementing hot-reload in an adapter.
+    // Destroy the root entries before running hot-reload - this allows 'resources' to be reused, 
+    // While only destroying the prior stuff and instantiating new stuff.
+    cacheEntriesOnDestroy,
+    newCacheEntriesForHotReload,
+    HotReloadBlockBegin: imHotReloadBlockBegin, HotReloadBlockEnd: imHotReloadBlockEnd,
 
     ImmediateModeBlockBegin: imImmediateModeBlockBegin, // This is the typeId of an ImCacheEntries object
     ImmediateModeBlockEnd: imImmediateModeBlockEnd,

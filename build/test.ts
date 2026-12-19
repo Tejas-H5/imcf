@@ -1,8 +1,9 @@
-import * as esbuild from 'esbuild'
-import path from 'node:path';
-import fs from 'node:fs/promises';
-import url from 'node:url';
+import * as esbuild from "esbuild"
+import path from "node:path";
 import vm from "node:vm";
+import fs from "node:fs/promises";
+import url from "node:url";
+import { createRequire } from 'node:module';
 
 const start = performance.now();
 
@@ -42,6 +43,7 @@ const modules: Record<string, any> = {
 	"node:url": url,
 };
 
+const importedRequire = createRequire(import.meta.url);
 function runTests(bundledJavaScript: string) {
 	const context = vm.createContext({ 
 		console,
@@ -49,19 +51,21 @@ function runTests(bundledJavaScript: string) {
 		setTimeout,
 		clearTimeout,
 		setInterval,
+		setImmediate,
 		clearInterval,
+		clearImmediate,
 		require: (moduleName: string) => {
-			const m = modules[moduleName];
-			if (!m) {
-				throw new Error(`Module "${moduleName}" is not allowed in this VM context.`);
-			}
-			return m
+			return importedRequire(moduleName);
 		}
 	});
 	context.global = context;
 	context.globalThis = context;
 
-	vm.runInContext(bundledJavaScript, context);
+	try {
+		vm.runInContext(bundledJavaScript, context);
+	} catch(e) {
+		console.error(e);
+	}
 }
 
 function filePathToImportPath(filepath: string): string {
@@ -73,6 +77,7 @@ const options: esbuild.BuildOptions = {
 	minify: false,
 	write: false,
 	platform: "node",
+	tsconfig: "tsconfig.app.json",
 	format: "cjs",
 	stdin: {
 		// Can't believe this works!
@@ -111,13 +116,15 @@ const options: esbuild.BuildOptions = {
 		{
 			name: "Run tests",
 			setup(build) {
+				build.onStart(() => {
+					console.clear();
+				})
 				build.onEnd((result) => {
 					if (!result.outputFiles) {
 						return;
 					}
 
 					const t0 = performance.now();
-					console.clear();
 
 					runTests(result.outputFiles[0].text);
 

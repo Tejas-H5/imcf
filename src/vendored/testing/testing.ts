@@ -48,13 +48,7 @@ export function newTestingContext(): Context {
 export function check(r: Result, outcome: boolean, message = ""): boolean {
 	r.checks += 1;
 	if (!outcome) {
-		if (!message) {
-			message = "check " + r.checks;
-			if (r.checksSection) {
-				message = r.checksSection + ", " + message;
-			}
-		}
-
+		message = r.checksSection + ", " + "check " + r.checks + (message ? (" - " + message) : "");
 		failure(r, "Check failed - " + message);
 	}
 	return outcome;
@@ -345,6 +339,8 @@ export function anyFails(result: Context): boolean {
 	return false;
 }
 
+const globalKeys = new Set(Object.keys(globalThis));
+
 async function runAllInternal(groups: Group[], debugOnly: boolean): Promise<Context> {
 	for (const group of groups) {
 		if (!group.tests && !group.subgroups) {
@@ -359,8 +355,13 @@ async function runAllInternal(groups: Group[], debugOnly: boolean): Promise<Cont
 					continue;
 				}
 
-				// useful for finding infinite loops, not much else.
-				// console.log("Running test ", test.name)
+				for (const k in globalThis) {
+					if (!globalKeys.has(k)) {
+						// @ts-expect-error Don't let globals from a previous test persist into the next test.
+						// I've got no clue how this would need to work for promises. 
+						delete globalThis[k];
+					}
+				}
 
 				const t0 = performance.now();
 				try {
@@ -393,6 +394,9 @@ export function printResult(test: Result, depth: number, mode: number) {
 	if (test.fails) {
 		console.log("  ".repeat(depth + 1), "FAIL", getDisplayableName(test.name));
 		if (mode !== MODE_FAILING_SUMMARY) {
+			if (test.checksSection) {
+				console.log("  ".repeat(depth + 2), "Reached section " + test.checksSection);
+			}
 			for (const fail of test.fails) {
 				console.log("  ".repeat(depth + 2), fail);
 			}

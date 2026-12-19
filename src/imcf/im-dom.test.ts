@@ -23,7 +23,7 @@ function newTestState(): TestState {
     document.body.removeChildren();
 
     const root = document.body;
-    return {c, root};
+    return { c, root };
 }
 
 function imTestBegin(r: test.Result, c: ImCache, root: HTMLElement): TestState {
@@ -48,10 +48,12 @@ function testChildAt(r: test.Result, el: HTMLElement, idx: number, type: string)
 }
 
 function testChildTextAt(r: test.Result, el: HTMLElement, idx: number, text: string): HTMLElement {
-    const child = el.children[idx];
+    // el.children is inconsistent with el.childNodes in some tests.
+    // Switching to childNodes seems to fix.
+    const child = el.childNodes[idx] as HTMLElement;
     test.assert(r, child.tagName === "DIV");
     test.assert(r, child.textContent === text);
-    return el.children[idx] as HTMLElement;
+    return child;
 }
 
 function imTextEl(r: test.Result, c: ImCache, text: string) {
@@ -299,6 +301,36 @@ test.group("Dom in-place diffing logic", [], () => {
                 render(c, root, false);
                 testChildCount(r, root, 1);
                 testChildTextAt(r, root, 0, "B");
+            } else {
+                render(c, root, true);
+                testChildCount(r, root, 3);
+                testChildTextAt(r, root, 0, "A");
+                testChildTextAt(r, root, 1, "B");
+                testChildTextAt(r, root, 2, "C");
+            }
+        }
+    });
+
+    test.add("One item - Between", r => {
+        function render(c: ImCache, root: HTMLElement, renderB: boolean) {
+            imTestBegin(r, c, root); {
+                imTextEl(r, c, "A");
+                let n = renderB ? 1 : 0;
+                im.For(c); for(let i = 0; i < n; i++) {
+                    imTextEl(r, c, "B");
+                } im.ForEnd(c);
+                imTextEl(r, c, "C");
+            } imTestEnd(c, root, r);
+        }
+
+        const { c, root } = newTestState();
+
+        for (let i = 0; i < 4; i++) {
+            if (i % 2 === 0) {
+                render(c, root, false);
+                testChildCount(r, root, 2);
+                testChildTextAt(r, root, 0, "A");
+                testChildTextAt(r, root, 1, "C");
             } else {
                 render(c, root, true);
                 testChildCount(r, root, 3);

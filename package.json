@@ -1,7 +1,7 @@
 {
   "name": "imcf",
   "private": false,
-  "version": "0.0.20",
+  "version": "0.0.21",
   "author": "Tejas-H5",
   "description": "An immediate-mode wrapper over the DOM. But in theory, over anything at all",
   "type": "module",
@@ -20,11 +20,10 @@
   ],
   "license": "MIT",
   "devDependencies": {
-    "@types/node": "^25.3.2",
-    "@typescript/native-preview": "^7.0.0-dev.20260227.1",
-    "domino": "^2.1.7",
+    "@types/node": "^26.6.12",
+    "domino": "^2.1.9",
     "esbuild": "^0.27.3",
-    "typescript": "^5.9.3"
+    "typescript": "^7.1.2"
   },
   "exports": {
     ".": {

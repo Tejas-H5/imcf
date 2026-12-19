@@ -1,13 +1,12 @@
-import * as esbuild from 'esbuild'
-import path from 'node:path';
-import fs from 'node:fs/promises';
-import { fileURLToPath } from 'url';
+import * as esbuild from "esbuild"
+import path from "node:path";
+import fs from "node:fs/promises";
+import { fileURLToPath } from "url";
 import * as http from "http";
 import { ChildProcess, spawn } from "node:child_process"
 
-// @Tejas-H5: esbuild-build-script V0.0.6
-// Add these scripts to your package.json
 /** 
+@Tejas-H5: esbuild-build-script V0.0.7 - add these scripts to package.json:
 	"dev": "node ./build/build.ts devserver",
 	"build": "node ./build/build.ts build"
 */
@@ -39,9 +38,6 @@ const ENTRYPOINT = path.join(BASE_DIR, "/src/main.ts");
 // If you use a single-monitor alt-tab setup like me, you won't notice the difference.
 const WORKING_SOURCEMAPS_OR_FASTER_RELOAD = "working-sourcemaps"
 // const WORKING_SOURCEMAPS_OR_FASTER_RELOAD = "faster-reload"
-
-// It isn't faster for some reason??
-const USE_TSGO = true;
 
 const templateString = await fs.readFile(TEMPLATE_PATH, "utf8");
 
@@ -75,6 +71,7 @@ const commonBuildOptions: esbuild.BuildOptions = {
 	entryPoints: [ENTRYPOINT],
 	bundle: true,
 	treeShaking: true,
+	tsconfig: "tsconfig.app.json",
 	define: Object.fromEntries(
 		Object
 			.entries(IMPORT_META_ENV)
@@ -101,10 +98,8 @@ async function runTscAndGetErrors() {
 		console.clear();
 	}
 
-	const process = USE_TSGO ? "npx tsgo" : "tsc";
-	log("Linting with " + process + " ...");
 	lintingStartTime = performance.now();
-	const tscProcess = spawn(process, {
+	const tscProcess = spawn("tsc -p tsconfig.app.json", {
 		shell: true,
 		cwd: BASE_DIR,
 	}).on("error", err => { throw err });
@@ -163,7 +158,9 @@ function getProdHtml(bundledJs: string) {
 function getSSEAutoReloadScript() {
 		return `
 <script>
-new EventSource('/events').addEventListener('change', (e) => location.reload())
+new EventSource('/events').addEventListener('change', (e) => {
+	window.onHotReload()
+})
 </script>
 `;
 }

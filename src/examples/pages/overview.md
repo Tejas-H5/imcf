@@ -51,7 +51,7 @@ It's far easier to achieve this if every immediate-mode 'scope' queried/populate
 I explain how this works in detail in #url[The first tutorial, /?test=Tutorial+0+-+Immediate+Mode+Control+Flow+annotations].
 But what this means, is that for a react component like this:
 
-```
+```ts
 function DateTime({ datTime }: DateTimeProps) {
     const hours = dateTime.getHours();
 
@@ -74,7 +74,7 @@ function DateTime({ datTime }: DateTimeProps) {
 
 The equivelant `imcf` component can look like:
 
-```
+```ts
 function imDateTime(c: ImCache, dateTime: Date) {
     const hours = dateTime.getHours();
 
@@ -245,8 +245,8 @@ function imGalaxyOfDivs(c: ImCache) {
                     imdom.setStyle(c, "backgroundColor", "black");
                     imdom.setStyle(c, "color", "white");
                     imdom.setStyle(c, "position", "absolute");
-                    imdom.setStyle(c, "top", "0");
-                    imdom.setStyle(c, "left", "0");
+                    imdom.setStyle(c, "top", "0px");
+                    imdom.setStyle(c, "left", "0px");
                 }
 
                 const fpsRingbuffer = im.State(c, newRingBuffer);
