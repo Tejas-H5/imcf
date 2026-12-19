@@ -827,13 +827,13 @@ function resetImKeyboardState(keyboard: KeyboardState) {
 
 type WithEventSystem = { imcfGlobalEventSystem?: GlobalEventSystem };
 function getGlobalEventSystem(): GlobalEventSystem {
-    let eventSystem = (window as WithEventSystem).imcfGlobalEventSystem;
+    let eventSystem = (globalThis as WithEventSystem).imcfGlobalEventSystem;
     assert(!!eventSystem);
     return eventSystem;
 }
 
 function imGlobalEventSystemBegin(c: ImCache): GlobalEventSystem {
-    let eventSystem = (window as WithEventSystem).imcfGlobalEventSystem;
+    let eventSystem = (globalThis as WithEventSystem).imcfGlobalEventSystem;
     if (!eventSystem) {
         const keyboard: KeyboardState = {
             keyDown: null,
@@ -995,7 +995,7 @@ function imGlobalEventSystemBegin(c: ImCache): GlobalEventSystem {
                 }
             },
         };
-        (window as WithEventSystem).imcfGlobalEventSystem = newEventSystem
+        (globalThis as WithEventSystem).imcfGlobalEventSystem = newEventSystem
         eventSystem = newEventSystem;
         adddocAndWindowEventListeners(eventSystem);
     }
@@ -1453,23 +1453,24 @@ type AnimationLoop = {
     c: ImCache;
 };
 
-function startAnimationLoop(root: HTMLElement, imNewRenderFunction: ImCacheRerenderFn): AnimationLoop {
+function createOrUpdateAnimationLoop(c: ImCache, root: HTMLElement, imNewRenderFunction: ImCacheRerenderFn): [AnimationLoop, boolean] {
+    let shouldStartAnimationLoop = false;
+
     type WindowWithLoop = { imcfAnimationLoop?: AnimationLoop };
-    let anim = (window as WindowWithLoop).imcfAnimationLoop;
+    let anim = (globalThis as WindowWithLoop).imcfAnimationLoop;
     if (anim) {
         console.log("Hot reloading...");
 
         // Clean up after the last state. Run them destructors.
         im.cacheEntriesOnDestroy(anim.c, anim.c.rootEntries);
     } else {
-        const c = im.newCache();
         const newAnim: AnimationLoop = {
             isRendering: false,
             stopRendering: false,
             imMain: () => {},
             c,
         };
-        (window as WindowWithLoop).imcfAnimationLoop = newAnim;
+        (globalThis as WindowWithLoop).imcfAnimationLoop = newAnim;
         anim = newAnim;
 
         function eventRerenderFn(c: ImCache) {
@@ -1478,17 +1479,7 @@ function startAnimationLoop(root: HTMLElement, imNewRenderFunction: ImCacheReren
         const immediateModeCache = newAnim.c;
         im.setRenderFn(immediateModeCache, eventRerenderFn);
 
-        /**
-         * It's pretty important that no-one else calls rerenderFn anywhere else.
-         * If they did, we would get two concurrent renderings happening at once,
-         * which would continue splitting infinitely.
-         */
-        const rerenderFn = () => {
-            newAnim.imMain(c, true);
-            requestAnimationFrame(rerenderFn);
-        }
-        console.log("Starting new animation loop");
-        requestAnimationFrame(rerenderFn);
+        shouldStartAnimationLoop = true;
     }
 
     anim.imMain = (c: ImCache, isFrame = false) => {
@@ -1508,7 +1499,7 @@ function startAnimationLoop(root: HTMLElement, imNewRenderFunction: ImCacheReren
         anim.isRendering = true;
 
         try {
-            anim.imMain(c, isFrame);
+            console.log("main render")
             im.CacheBegin(c, isFrame); {
                 imdom.Begin(c, root); {
                     imNewRenderFunction(c);
@@ -1530,7 +1521,27 @@ function startAnimationLoop(root: HTMLElement, imNewRenderFunction: ImCacheReren
         }
     };
 
-    return anim;
+    return [anim, shouldStartAnimationLoop];
+}
+ 
+function startAnimationLoop(root: HTMLElement, imNewRenderFunction: ImCacheRerenderFn): AnimationLoop {
+    const c = im.newCache();
+    const [animationLoop, shouldStartAnimationLoop] = createOrUpdateAnimationLoop(c, root, imNewRenderFunction);
+    if (shouldStartAnimationLoop) {
+        /**
+         * It's pretty important that no-one else calls rerenderFn anywhere else.
+         * If they did, we would get two concurrent renderings happening at once,
+         * which would continue splitting infinitely.
+         */
+        const rerenderFn = () => {
+            animationLoop.imMain(animationLoop.c, true);
+            requestAnimationFrame(rerenderFn);
+        }
+        console.log("Starting new animation loop");
+        requestAnimationFrame(rerenderFn);
+    }
+
+    return animationLoop;
 }
 
 
@@ -1569,6 +1580,8 @@ export const imdom = {
      * ```
      **/
     startAnimationLoop,
+    // Useful for testing
+    createOrUpdateAnimationLoop: createOrUpdateAnimationLoop,
 
     /** Internal methods */
     setWindow,       // Required for testing purposes

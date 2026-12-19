@@ -7,5 +7,4 @@ interface ImportMeta {
 interface Window {
     onHotReload?: () => Promise<void>;
     scriptLength?: number;
-    thing?: any;
 }

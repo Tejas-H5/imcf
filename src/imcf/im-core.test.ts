@@ -617,6 +617,6 @@ test.group("Conditional rendering - remove signal", [] , () => {
             } im.CacheEnd(c);
         }
 
-        test.checkEqual(r, messages.length, 2);
+        test.checkDeepEqual(r, messages, ["started", "started"]);
     });
 });

@@ -345,6 +345,8 @@ export function anyFails(result: Context): boolean {
 	return false;
 }
 
+const globalKeys = new Set(Object.keys(globalThis));
+
 async function runAllInternal(groups: Group[], debugOnly: boolean): Promise<Context> {
 	for (const group of groups) {
 		if (!group.tests && !group.subgroups) {
@@ -359,8 +361,13 @@ async function runAllInternal(groups: Group[], debugOnly: boolean): Promise<Cont
 					continue;
 				}
 
-				// useful for finding infinite loops, not much else.
-				// console.log("Running test ", test.name)
+				for (const k in globalThis) {
+					if (!globalKeys.has(k)) {
+						// @ts-expect-error Don't let globals from a previous test persist into the next test.
+						// I've got no clue how this would need to work for promises. 
+						delete globalThis[k];
+					}
+				}
 
 				const t0 = performance.now();
 				try {

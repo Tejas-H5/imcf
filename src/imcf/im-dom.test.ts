@@ -23,6 +23,16 @@ function newTestState(): TestState {
     document.body.removeChildren();
 
     const root = document.body;
+
+    root.replaceChildren = (...nodes: Node[]) => {
+        for (const child of root.childNodes) {
+            child.remove();
+        }
+        for (const child of nodes) {
+            root.appendChild(child)
+        }
+    }
+
     return {c, root};
 }
 
@@ -55,6 +65,7 @@ function testChildTextAt(r: test.Result, el: HTMLElement, idx: number, text: str
 }
 
 function imTextEl(r: test.Result, c: ImCache, text: string) {
+    console.log(text)
     const root = imDivBegin(r, c); {
         imdom.Str(c, text);
     } imDivEnd(r, c);
@@ -309,6 +320,36 @@ test.group("Dom in-place diffing logic", [], () => {
         }
     });
 
+    test.add("One item - Between", r => {
+        function render(c: ImCache, root: HTMLElement, renderB: boolean) {
+            imTestBegin(r, c, root); {
+                imTextEl(r, c, "A");
+                let n = renderB ? 1 : 0;
+                im.For(c); for(let i = 0; i < n; i++) {
+                    imTextEl(r, c, "B");
+                } im.ForEnd(c);
+                imTextEl(r, c, "C");
+            } imTestEnd(c, root, r);
+        }
+
+        const { c, root } = newTestState();
+
+        for (let i = 0; i < 4; i++) {
+            if (i % 2 === 0) {
+                render(c, root, false);
+                testChildCount(r, root, 2);
+                testChildTextAt(r, root, 0, "A");
+                testChildTextAt(r, root, 1, "C");
+            } else {
+                render(c, root, true);
+                testChildCount(r, root, 3);
+                testChildTextAt(r, root, 0, "A");
+                testChildTextAt(r, root, 1, "B");
+                testChildTextAt(r, root, 2, "C");
+            }
+        }
+    });
+
     test.add("Replacement - one item", r => {
         function render(c: ImCache, root: HTMLElement, renderA: boolean) {
             imTestBegin(r, c, root); {
@@ -419,3 +460,180 @@ test.group("Dom in-place diffing logic", [], () => {
         }
     });
 });
+
+
+test.group("Hot reloading", [] , () => {
+    test.add("im.IsFirstRender needs to re-trigger for hot-reloading", r => {
+        const messages: string[] = [];
+
+        const { c, root } = newTestState();
+
+        const [anim, shouldStart] = imdom.createOrUpdateAnimationLoop(c, root, c => {
+            if (im.IsFirstRender(c)) {
+                messages.push("Started rendering");
+            }
+
+            imTextEl(r, c, "A");
+        });
+
+        // Nothing rendered
+        test.checkEqual(r, shouldStart, true);
+        test.checkDeepEqual(r, messages, []);
+        testChildCount(r, root, 0);
+
+        // First render
+        anim.imMain(anim.c, true);
+        test.checkDeepEqual(r, messages, ["Started rendering"]);
+        testChildCount(r, root, 1);
+        testChildTextAt(r, root, 0, "A");
+
+        // Second render
+        anim.imMain(anim.c, true);
+        test.checkDeepEqual(r, messages, ["Started rendering"]);
+
+        // First hot-reload
+        imdom.createOrUpdateAnimationLoop(c, root, c => {
+            if (im.IsFirstRender(c)) {
+                messages.push("Started rendering a second thing");
+            }
+
+            imTextEl(r, c, "A");
+        });
+        anim.imMain(anim.c, true);
+        test.checkDeepEqual(r, messages, [
+            "Started rendering",
+            "Started rendering a second thing",
+        ]);
+    });
+
+    test.add("Hot-reload - should be able to change text", r => {
+        const { c, root } = newTestState();
+
+        const [anim] = imdom.createOrUpdateAnimationLoop(c, root, c => {
+            imTextEl(r, c, "A");
+        });
+        anim.imMain(anim.c, true);
+        testChildCount(r, root, 1);
+        testChildTextAt(r, root, 0, "A");
+
+        imdom.createOrUpdateAnimationLoop(c, root, c => {
+            imTextEl(r, c, "B");
+        });
+        anim.imMain(anim.c, true);
+        testChildCount(r, root, 1);
+        testChildTextAt(r, root, 0, "B");
+    });
+    
+    test.add("im.Hot - state extraction", r => {
+        const { c, root } = newTestState();
+
+        test.section(r, "Initial")
+        const [anim] = imdom.createOrUpdateAnimationLoop(c, root, c => {
+            imTextEl(r, c, "A");
+            imTextEl(r, c, "B");
+            imTextEl(r, c, "C");
+        });
+        anim.imMain(anim.c, true);
+        testChildCount(r, root, 3);
+        testChildTextAt(r, root, 0, "A");
+        testChildTextAt(r, root, 1, "B");
+        testChildTextAt(r, root, 2, "C");
+
+        test.section(r, "State extraction")
+        imdom.createOrUpdateAnimationLoop(c, root, c => {
+            imTextEl(r, c, "A");
+            im.Hot(c, c => {
+            imTextEl(r, c, "B");
+            })
+            imTextEl(r, c, "C");
+        });
+        anim.imMain(anim.c, true);
+        testChildTextAt(r, root, 0, "A");
+        testChildTextAt(r, root, 1, "B");
+        testChildTextAt(r, root, 2, "C");
+    })
+
+    test.add("[deubg] im.Hot - state un-extraction", r => {
+        const { c, root } = newTestState();
+
+        test.section(r, "Initial")
+        const [anim] = imdom.createOrUpdateAnimationLoop(c, root, c => {
+            imTextEl(r, c, "A");
+            imTextEl(r, c, "B");
+            imTextEl(r, c, "C");
+        });
+        anim.imMain(anim.c, true);
+        testChildCount(r, root, 3);
+        testChildTextAt(r, root, 0, "A");
+        testChildTextAt(r, root, 1, "B");
+        testChildTextAt(r, root, 2, "C");
+
+        test.section(r, "State extraction")
+        imdom.createOrUpdateAnimationLoop(c, root, c => {
+            imTextEl(r, c, "A");
+            im.Hot(c, c => {
+            imTextEl(r, c, "B");
+            })
+            imTextEl(r, c, "C");
+        });
+        anim.imMain(anim.c, true);
+        testChildTextAt(r, root, 0, "A");
+        testChildTextAt(r, root, 1, "B");
+        testChildTextAt(r, root, 2, "C");
+
+        test.section(r, "State unextraction")
+        imdom.createOrUpdateAnimationLoop(c, root, c => {
+            imTextEl(r, c, "A");
+            imTextEl(r, c, "B");
+            imTextEl(r, c, "C");
+        });
+        anim.imMain(anim.c, true);
+        testChildTextAt(r, root, 0, "A");
+        testChildTextAt(r, root, 1, "B");
+        testChildTextAt(r, root, 2, "C");
+    })
+
+    test.add("im.Hot - state extraction and append", r => {
+        const { c, root } = newTestState();
+
+        test.section(r, "Initial")
+        const [anim] = imdom.createOrUpdateAnimationLoop(c, root, c => {
+            imTextEl(r, c, "A");
+            imTextEl(r, c, "B");
+            imTextEl(r, c, "C");
+        });
+        anim.imMain(anim.c, true);
+        testChildCount(r, root, 3);
+        testChildTextAt(r, root, 0, "A");
+        testChildTextAt(r, root, 1, "B");
+        testChildTextAt(r, root, 2, "C");
+
+        test.section(r, "State extraction")
+        imdom.createOrUpdateAnimationLoop(c, root, c => {
+            imTextEl(r, c, "A");
+            im.Hot(c, c => {
+            imTextEl(r, c, "B");
+            })
+            imTextEl(r, c, "C");
+        });
+        anim.imMain(anim.c, true);
+        testChildTextAt(r, root, 0, "A");
+        testChildTextAt(r, root, 1, "B");
+        testChildTextAt(r, root, 2, "C");
+
+        test.section(r, "append")
+        imdom.createOrUpdateAnimationLoop(c, root, c => {
+            imTextEl(r, c, "A");
+            im.Hot(c, c => {
+            imTextEl(r, c, "B");
+            imTextEl(r, c, "B2");
+            })
+            imTextEl(r, c, "C");
+        });
+        anim.imMain(anim.c, true);
+        testChildTextAt(r, root, 0, "A");
+        testChildTextAt(r, root, 1, "B");
+        testChildTextAt(r, root, 2, "B2");
+        testChildTextAt(r, root, 3, "C");
+    })
+})

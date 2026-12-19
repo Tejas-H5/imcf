@@ -1,5 +1,5 @@
 import { el, ev, im, ImCache, imdom, key } from "imcf";
-import { COL, cssVars, imui, PX } from "imcf/im-ui";
+import { COL, cssVars, imui, PX, ROW } from "imcf/im-ui";
 import { imVisualTestHarness, newVisualTestFromBlogLang, VisualTest } from "visual-testing-harness";
 
 import overview from "./pages/overview.md";
@@ -70,6 +70,21 @@ const tests: VisualTest[] = [
 export function imMain(c: ImCache) {
     imui.LayoutBegin(c, COL); imui.Fixed(c, 0, PX, 0, PX, 0, PX, 0, PX); {
         imVisualTestHarness(c, tests);
+
     } imui.LayoutEnd(c);
+}
+
+function imLiveEditScratchpad(c: ImCache) {
+    const s = im.GetInline(c, imLiveEditScratchpad) ?? im.Set(c, {
+        open: false,
+        code: "",
+        fn: (c: ImCache) => {},
+    });
+
+    imui.Begin(c, ROW); {
+        // im.BeginHot(); {
+        //
+        // } im.EndHot();
+    } imui.End(c);
 }
 
