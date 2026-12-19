@@ -11,9 +11,13 @@ import {
     newBlogLangRenderOptions
 } from "im-blog-lang-viewer";
 import * as tsc from "minimal-tsc";
-import { imVisualTestInstallation, TEST_CENTERED, VisualTestHarnessState } from "visual-testing-harness";
+import {
+    imVisualTestInstallation,
+    TEST_CENTERED,
+    VisualTestHarnessState
+} from "visual-testing-harness";
 import { imBaseContainerBegin, imBaseContainerEnd } from "../examples/common";
-import { assert } from "my-assert";
+import { assert } from "assert";
 
 type InlineTest = {
     typescriptOriginal: string;

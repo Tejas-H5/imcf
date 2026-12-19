@@ -1524,6 +1524,63 @@ function createOrUpdateAnimationLoop(c: ImCache, root: HTMLElement, imNewRenderF
 
     return [anim, shouldStartAnimationLoop];
 }
+
+/**
+ * Creates an island where rendering errors that would otherwise brick the page
+ * get instantly retried with fresh state.
+ * I recommend you only use these while prototyping, and never leave them in the final app. 
+ * Bugs and data corruption won't be caught.
+ */
+function imHot(
+    c: ImCache,
+    x: (c: ImCache) => void,
+) {
+    const hotState = im.GetInline(c, imHot) ??
+        im.Set(c, { recovers: 0, entries: im.newCacheEntriesForHotReload(), });
+
+    const tryState = im.Try(c); try {
+        if (im.IsFirstRender(c)) {
+            tryState.recover();
+        }
+
+        if (im.If(c) && tryState.err) {
+            imStr(c, "An error occured: ");
+            imStr(c, "" + tryState.err);
+            imElBegin(c, el.BUTTON); {
+                imStr(c, "retry");
+                if (hasMouseClick(c)) {
+                    tryState.recover();
+                }
+            } imElEnd(c, el.BUTTON);
+        } else {
+            im.IfElse(c);
+
+            // For allows us to endlessly append stuff.
+            // If we insert, it'll break, but thats what the try-catch is for
+            im.HotReloadBlockBegin(c, hotState.entries); {
+                const parentCount = c.parentStack.length;
+                x(c);
+                assert(parentCount === c.parentStack.length, "Stack pushes and stack pops don't match");
+            } im.HotReloadBlockEnd(c, hotState.entries);
+
+            hotState.recovers = 0;
+        } im.IfEnd(c);
+    } catch(err) {
+        im.Catch(c, tryState, err);
+
+        if (hotState.recovers === 0) {
+            // Its probably a out-of-order rendering error,
+            // which is very easy to happen in this framework.
+            // As long as it doesnt leave this little hot-reload
+            // island, its not a big deal.
+            hotState.recovers += 1;
+            hotState.entries = im.newCacheEntriesForHotReload();
+            tryState.recover();
+        }
+    } im.TryEnd(c, tryState);
+}
+
+
  
 function startAnimationLoop(root: HTMLElement, imNewRenderFunction: ImCacheRerenderFn): AnimationLoop {
     const c = im.newCache();
@@ -1544,6 +1601,8 @@ function startAnimationLoop(root: HTMLElement, imNewRenderFunction: ImCacheReren
 
     return animationLoop;
 }
+
+
 
 
 export const ev = EV;
@@ -1641,4 +1700,10 @@ export const imdom = {
 
     newKeysState,
     getNormalizedKey,
+
+    // Sorta kinda like hot reloading but not really.
+    // If the component errors, it will automatically retry that component with fresh state.
+    // This is useful for prototyping alongside hot-reloading, which  
+    // is something you add seperately depending on your frontend build setup.
+    Hot: imHot
 } as const;

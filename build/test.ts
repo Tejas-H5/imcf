@@ -77,6 +77,7 @@ const options: esbuild.BuildOptions = {
 	minify: false,
 	write: false,
 	platform: "node",
+	tsconfig: "tsconfig.app.json",
 	format: "cjs",
 	stdin: {
 		// Can't believe this works!
@@ -115,13 +116,15 @@ const options: esbuild.BuildOptions = {
 		{
 			name: "Run tests",
 			setup(build) {
+				build.onStart(() => {
+					console.clear();
+				})
 				build.onEnd((result) => {
 					if (!result.outputFiles) {
 						return;
 					}
 
 					const t0 = performance.now();
-					console.clear();
 
 					runTests(result.outputFiles[0].text);
 

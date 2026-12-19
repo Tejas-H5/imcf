@@ -1,7 +1,7 @@
-import * as esbuild from 'esbuild'
-import path from 'node:path';
-import fs from 'node:fs/promises';
-import { fileURLToPath } from 'url';
+import * as esbuild from "esbuild"
+import path from "node:path";
+import fs from "node:fs/promises";
+import { fileURLToPath } from "url";
 import * as http from "http";
 import { ChildProcess, spawn } from "node:child_process"
 
@@ -72,6 +72,7 @@ const commonBuildOptions: esbuild.BuildOptions = {
 	entryPoints: [ENTRYPOINT],
 	bundle: true,
 	treeShaking: true,
+	tsconfig: "tsconfig.app.json",
 	define: Object.fromEntries(
 		Object
 			.entries(IMPORT_META_ENV)
@@ -98,10 +99,8 @@ async function runTscAndGetErrors() {
 		console.clear();
 	}
 
-	const process = "tsc";
-	log("Linting with " + process + " ...");
 	lintingStartTime = performance.now();
-	const tscProcess = spawn(process, {
+	const tscProcess = spawn("tsc -p tsconfig.app.json", {
 		shell: true,
 		cwd: BASE_DIR,
 	}).on("error", err => { throw err });

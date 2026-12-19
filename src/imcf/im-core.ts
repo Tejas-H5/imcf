@@ -437,6 +437,7 @@ function popParent<T>(c: ImCache, type: TypeId<T>) {
 function getParent<T>(c: ImCache, type: TypeId<T>): T {
     const parents = c.parentStack;
 
+    assert(parents.length > 0);
     if (!checkOrPatchTypeId(parents, parents.length - 2, type)) {
         throw new Error("Make sure you're calling this immediate-mode function within the scope for " + type.name)
     }
@@ -548,33 +549,13 @@ function imGet<T>(
     const idx = e.idx;
     if (idx < e.entries.length) {
         if (!checkOrPatchTypeId(e.entries, idx, typeId)) {
-            let failed = 1;
-            const tUnknown = e.entries[idx]
-            if ((tUnknown as TypeId<unknown>).name === imHot.name) {
-                // im.Hot was removed - we can just inline those entries now,
-                // removing the imHot state in the process
-                const hotEntries = e.entries[idx + 1] as ImCacheEntries;
-                const hotEntriesRendered = hotEntries.entries.slice(0, hotEntries.idx + 2);
-                e.entries.splice(idx, 2, ...hotEntriesRendered);
-                // We've added everything from hotEntriesRendered, and removed the imHot block
-                e.idxPrev += hotEntriesRendered.length - 2;
+            const expectedName = (e.entries[idx] as TypeId<any>).name;
+            let gotName = typeId.name;
+            let errorMessage;
 
-                // Let's try patching that type again
-                failed = 0;
-                if (!checkOrPatchTypeId(e.entries, idx, typeId)) {
-                    failed = 2;
-                }
-            } 
-
-            if (failed !== 0) {
-                const expectedName = (e.entries[idx] as TypeId<any>).name;
-                let gotName = typeId.name;
-                let errorMessage;
-
-                errorMessage = `Expected to populate this cache entry with type=${expectedName}, but got ${gotName} . ${CONDITIONAL_RENDERING_ERROR_MESSAGE}`;
-                console.error(errorMessage, e.entries[idx], typeId, 'failure-point=' + failed);
-                throw new Error(errorMessage);
-            }
+            errorMessage = `Expected to populate this cache entry with type=${expectedName}, but got ${gotName} . ${CONDITIONAL_RENDERING_ERROR_MESSAGE}`;
+            console.error(errorMessage, e.entries[idx], typeId);
+            throw new Error(errorMessage);
         }
 
     } else if (idx === e.entries.length) {
@@ -858,6 +839,7 @@ function checkOrPatchTypeId<T>(entries: unknown[], index: number, t: TypeId<T>):
         return true;
     }
 
+    assert(!!tUnknown)
     if ((tUnknown as TypeId<unknown>).name === t.name) {
         // slow path for hot-reload. If you're seeing this log and you aren't
         // doing hot-reloading right now, or you are and you're seeing it
@@ -871,54 +853,6 @@ function checkOrPatchTypeId<T>(entries: unknown[], index: number, t: TypeId<T>):
     return false;
 }
 
-/**
- * Hoist some code into a temporary block that you can append to,
- * then remove later.
- */
-function imHot(c: ImCache, x: (c: ImCache) => void) {
-    const e = getCurrentCacheEntries(c)
-    /** {@link imGet} is similar */
-    e.idx += 2;
-    const idx = e.idx;
-    let isNewHotBlock = false;
-    if (!checkOrPatchTypeId(e.entries, idx, imHot)) {
-        isNewHotBlock = true;
-        const newEntries = newCacheEntries(INTERNAL_TYPE_ARRAY_BLOCK);
-        // console.log("Entries before", e.entries.length)
-        const currentNextEntries = e.entries.splice(
-            idx,
-            e.entries.length - idx,
-            imHot, newEntries
-        );
-        // console.log("Entries after", e.entries.length)
-        newEntries.entries.push(...currentNextEntries);
-        // console.log("Extracted: ", currentNextEntries.length)
-    }
-    assert(e.entries[idx] === imHot);
-    const tempEntries = e.entries[idx + 1] as ImCacheEntries;
-
-    imCacheEntriesBegin(c, tempEntries, INTERNAL_TYPE_ARRAY_BLOCK); {
-        // console.log("started", tempEntries.entries.length)
-        x(c);
-        // console.log("ended", tempEntries.entries.length)
-    } __BlockArrayEnd(c, tempEntries);
-
-    if (isNewHotBlock) {
-        const e2 = getCurrentCacheEntries(c)
-        assert(e === e2);
-
-        const remainingEntriesIdx = tempEntries.idx + 2;
-        const remainingEntries = tempEntries.entries.splice(
-            remainingEntriesIdx,
-            tempEntries.entries.length - remainingEntriesIdx,
-        )
-        // console.log("Entries before repatch", e.entries.length)
-        // console.log("remaining:", remainingEntries.length)
-        e.entries.push(...remainingEntries);
-        // We removed tempEntries.entries from the main entry list, but also added the imHot, tempEntries themselves hence +2
-        e.idxPrev += (-tempEntries.entries.length + 2)
-    }
-}
 
 function cacheEntriesOnDestroy(c: ImCache, e: ImCacheEntries) {
     // don't re-traverse these items.
@@ -972,6 +906,22 @@ function newCacheEntries(internalType: number): ImCacheEntries {
         keyedMap: undefined,
         entries: [],
     }
+}
+
+function newCacheEntriesForHotReload(): ImCacheEntries {
+    // Arrays resize as needed, so they are ideal.
+    return newCacheEntries(INTERNAL_TYPE_ARRAY_BLOCK);
+}
+
+function imHotReloadBlockBegin(c: ImCache, e: ImCacheEntries) {
+    imCacheEntriesBegin(c, e, INTERNAL_TYPE_ARRAY_BLOCK);
+}
+
+function imHotReloadBlockEnd(c: ImCache, e: ImCacheEntries) {
+    __BlockArrayEnd(c, e);
+    // Unlike a for-loop, the hot-reload block should probably
+    // shrink itself so that we can put new items at a particular spot
+    e.entries.length = e.idxPrev + 2;
 }
 
 /**
@@ -1396,10 +1346,6 @@ function setHotReloadHint(hint: HotReloadHint) {
     (globalThis as WithHotReloadHint).imcfHotReloadHint = hint;
 }
 
-function getHotReloadHint(): HotReloadHint {
-    return (globalThis as WithHotReloadHint).imcfHotReloadHint ?? HOT_RELOAD_UNKNOWN;
-}
-
 export const im = {
     /** You'll need to call this once, and retain the state somewhere. So, technically speaking, this framework is retained-mode :nerd-emoji: */
     newCache,
@@ -1477,30 +1423,12 @@ export const im = {
     rerenderCache,               
     recursivelyEnumerateEntries, // Recursively enumerate your entries
 
-    /**
-     * Due to the way this framework is written, hot-reloading to a new app
-     * with more or less immediate-mode state entries is ambiguous as to whether
-     * entries are added or removed. (React doesn't have this issue for example, because
-     * they just have two VDom objects that they can exhaustively diff. This 
-     * introduces another set of problems that I was trying to avoid with my approach).
-     * Here, you'll need to set a 'hot reload hint' to let the framework know if
-     * the update added things or removed things. 
-     * If your update added and removed things, then that isn't going to work
-     * and the mechanism will fall back to reloading the page.
-     * One way to tell if you added things or removed things is by checking
-     * if the lines of code increased or decreased when compared to the previous bundle. 
-     * This works well if you're saving extremely frequently, i.e after every new 
-     * addition or removal to the code.
-     */
-    setHotReloadHint,
-    HOT_RELOAD_UNKNOWN: HOT_RELOAD_UNKNOWN as HotReloadHint,
-    HOT_RELOAD_ADDED:   HOT_RELOAD_ADDED as HotReloadHint,
-    HOT_RELOAD_REMOVED: HOT_RELOAD_REMOVED as HotReloadHint,
     // Useful for implementing hot-reload in an adapter.
     // Destroy the root entries before running hot-reload - this allows 'resources' to be reused, 
     // While only destroying the prior stuff and instantiating new stuff.
     cacheEntriesOnDestroy,
-    Hot: imHot,
+    newCacheEntriesForHotReload,
+    HotReloadBlockBegin: imHotReloadBlockBegin, HotReloadBlockEnd: imHotReloadBlockEnd,
 
     ImmediateModeBlockBegin: imImmediateModeBlockBegin, // This is the typeId of an ImCacheEntries object
     ImmediateModeBlockEnd: imImmediateModeBlockEnd,

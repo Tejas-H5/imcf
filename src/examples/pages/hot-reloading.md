@@ -39,6 +39,8 @@ This works, because hot-reloading will run destructors on everything,
     reset all `IsFirstRender` calls, then change the render function.
 This is fine to do, because destructors are the correct way to clean up after things
     you've acquired within `if (im.IsFirstRender(c)) {...}`.
+Most simple edits where you don't change the number of immediate-mode state items
+    being rendered should be able to go through without breaking hot-reloading.
 
 ## Inserting/removing new immediate-mode state:
 
@@ -60,91 +62,39 @@ function imMain(c: ImCache) {
 }
 ```
 
-This will work fine in other frameworks, but not in this one.
-We don't have a virtual DOM that we diff with the previous virtual DOM.
-Instead, we do a reference based diff where we patch the DOM imperatively. 
-This is a lot more performant, requires less memory usage, and is simpler, since
-    we aren't doing a deep-comparison of the virtual dom to correctly reconcile
-    which DOM node is which by using all the properties being set to properly infer 
-    which div maps to which.
-However - this means that if you have 10 adjacent divs in one render and 11 in the next, 
-    the framework can't know exactly where you inserted the 11th div. 
+This will work fine in other frameworks, but not in this one due to some tradeoffs
+    I made at a time when I wasn't very into hot-reloading.
+I don't think I would have done much different though.
+Long story short - unlike React, we don't have a good way of reconciling 
+    whether an update to the dom was an insert, remove or you moving something
+    from one place to another.
+To get something kinda mostly like hot reloading but not really, you can do something
+    like this:
 
-To make it work, you can explicitly tell the framework about your hot-reloading shenanigans,
-    then hit save:
-
-```ts - Hot insert part 1#diff[-2]
+```ts - Hot island #diff[-2]
 
 function imMain(c: ImCache) {
-    imdom.ElBegin(c, el.DIV); {
-        if (im.IsFirstRender(c)) {
-            imdom.setStyle(c, "color", "blue")
-        }
-        imdom.Str(c, "Hi");
+    const state = im.GetInline(c, imMain) ??
+        im.Set(c, { open: true });
 
-        im.Hot(c, c => {
-        imdom.ElBegin(c, el.DIV); {
-            imdom.Str(c, "I've started rendering one more thing than usual");
-        } imdom.ElEnd(c, el.DIV);
-        })
-    } imdom.ElEnd(c, el.DIV);
+    imdom.Hot(c, c => {
+        if (im.If(c) && state.open) {
+            imdom.ElBegin(c, el.DIV); {
+                imdom.Str(c, "Hi !");
+            } imdom.ElEnd(c, el.DIV);
+            imdom.ElBegin(c, el.DIV); {
+                imdom.Str(c, "Hi !");
+            } imdom.ElEnd(c, el.DIV);
+            imdom.ElBegin(c, el.DIV); {
+                imdom.Str(c, "Hi !");
+            } imdom.ElEnd(c, el.DIV);
+        } im.IfEnd(c);
+    });
 }
 ```
 
-This creates a placeholder where the framework can start inserting things.
-It's the only closure API, because we don't care about performance right 
-    at this moment, it's useful to have it error when you're missing the 
-    begining and end, and to prevent abstracting over it.
+You can mess around with the region inside `im.Hot` as much as you want.
+Each time you break it, it's internal state gets wiped and the component rerenders
+    from scratch, so it's useful to put state you want retain for prototyping
+    outside the island.
 
-Remove `im.Hot` and save, and the framework will solidify that state:
-
-```ts - Hot insert part 2 #diff[-1]
-
-function imMain(c: ImCache) {
-    imdom.ElBegin(c, el.DIV); {
-        if (im.IsFirstRender(c)) {
-            imdom.setStyle(c, "color", "blue")
-        }
-        imdom.Str(c, "Hi");
-
-        imdom.ElBegin(c, el.DIV); {
-            imdom.Str(c, "I've started rendering one more thing than usual");
-        } imdom.ElEnd(c, el.DIV);
-    } imdom.ElEnd(c, el.DIV);
-}
-```
-
-If you want to remove stuff, you'll need to do the same:
-
-
-```ts - Hot remove part 1 #diff[-1]
-
-function imMain(c: ImCache) {
-    imdom.ElBegin(c, el.DIV); {
-        if (im.IsFirstRender(c)) {
-            imdom.setStyle(c, "color", "blue")
-        }
-        imdom.Str(c, "Hi");
-
-        im.Hot(c, c => {
-        imdom.ElBegin(c, el.DIV); {
-            imdom.Str(c, "I've started rendering one more thing than usual");
-        } imdom.ElEnd(c, el.DIV);
-        })
-    } imdom.ElEnd(c, el.DIV);
-}
-```
-
-Then:
-
-```ts - Hot remove part 2 #diff[-1]
-
-function imMain(c: ImCache) {
-    imdom.ElBegin(c, el.DIV); {
-        if (im.IsFirstRender(c)) {
-            imdom.setStyle(c, "color", "blue")
-        }
-        imdom.Str(c, "Hi");
-    } imdom.ElEnd(c, el.DIV);
-}
-```

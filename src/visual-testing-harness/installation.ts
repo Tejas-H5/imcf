@@ -159,22 +159,6 @@ function imRenderWithErrorBoundary2(
     c: ImCache,
     test: (c: ImCache) => void,
 ) {
-    const state = im.GetInline(c, imRenderWithErrorBoundary2) ??
-        im.Set(c, { prev: test });
-    if (state.prev !== test) {
-        // const e = im.getCurrentCacheEntries(c);
-        // im.cacheEntriesOnDestroy(c, e);
-
-        const prevLength = ("" + state.prev).length;
-        state.prev = test;
-        const currLength = ("" + test).length;
-
-        const hotReloadHint = 
-            currLength > prevLength ? im.HOT_RELOAD_ADDED : 
-            currLength < prevLength ? im.HOT_RELOAD_REMOVED : im.HOT_RELOAD_UNKNOWN; 
-        im.setHotReloadHint(hotReloadHint)
-    }
-
     const tryState = im.Try(c); try {
         const { err, recover } = tryState;
         if (im.If(c) && !err) {

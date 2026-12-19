@@ -1,6 +1,6 @@
 // im-blog-lang-viewer v0.0.10
 
-import { assert } from "my-assert";
+import { assert } from "assert";
 import * as bl from "blog-lang";
 import { el, elsvg, im, ImCache, imdom } from "imcf";
 import {

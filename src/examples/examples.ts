@@ -1,6 +1,10 @@
 import { el, ev, im, ImCache, imdom, key } from "imcf";
-import { COL, cssVars, imui, PX, ROW } from "imcf/im-ui";
-import { imVisualTestHarness, newVisualTestFromBlogLang, VisualTest } from "visual-testing-harness";
+import { COL, cssVars, imui, NA, PX, ROW } from "imcf/im-ui";
+import {
+    imVisualTestHarness,
+    newVisualTestFromBlogLang,
+    VisualTest
+} from "visual-testing-harness";
 
 import overview from "./pages/overview.md";
 import installing from "./pages/installing.md";
@@ -13,7 +17,7 @@ import tutorial3 from "./pages/tutorial-3.md";
 import stillNotSure from "./pages/still-not-sure.md";
 import benchmarks from "./pages/benchmarks.md";
 
-import { assert } from "my-assert";
+import { assert } from "assert";
 import { imFpsCounterSimple } from "imcf/im-ui/components/fps-counter";
 import { imBenchmarkRunner } from "./benchmark-runner";
 
@@ -69,8 +73,15 @@ const tests: VisualTest[] = [
 
 export function imMain(c: ImCache) {
     imui.LayoutBegin(c, COL); imui.Fixed(c, 0, PX, 0, PX, 0, PX, 0, PX); {
+        if (im.IsFirstRender(c)) {
+            imdom.setStyle(c, "color", "#0F0")
+            const root = imdom.getElement(c)
+            setTimeout(() => imdom.setStyle(c, "color", "", root), 200);
+        }
+
         imVisualTestHarness(c, tests);
 
+        imLiveEditScratchpad(c);
     } imui.LayoutEnd(c);
 }
 
@@ -81,10 +92,30 @@ function imLiveEditScratchpad(c: ImCache) {
         fn: (c: ImCache) => {},
     });
 
-    imui.Begin(c, ROW); {
-        // im.BeginHot(); {
-        //
-        // } im.EndHot();
-    } imui.End(c);
+    imdom.Hot(c, c => {
+        if (im.If(c) && s.open) {
+            imui.Begin(c, COL); {
+                imui.Fixed(c,
+                    0, NA, 10, PX,
+                    10, PX, 0, NA,
+                );
+                imui.Size(c, 1000, PX, 600, PX);
+                imui.Bg(c, cssVars.bg);
+
+                if (im.IsFirstRender(c)) {
+                    imdom.setStyle(c, "border", "1px solid black")
+                }
+
+                imui.Begin(c, ROW); imui.Flex(c); {
+                    imui.Begin(c, ROW); imui.Flex(c); {
+                        imdom.Str(c, "Scratcpad")
+                    } imui.End(c);
+                    imui.Begin(c, ROW); imui.Flex(c); {
+                        imdom.Str(c, "Scratcpad")
+                    } imui.End(c);
+                } imui.End(c);
+            } imui.End(c);
+        } im.IfEnd(c)
+    });
 }
 

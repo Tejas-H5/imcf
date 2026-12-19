@@ -1,7 +1,11 @@
-import { assert } from "my-assert";
+import { assert } from "assert";
 import { im, ImCache, imdom, el, DomAppender } from "imcf";
 import { BLOCK, CENTER, COL, cssVars, imui, INLINE, LEFT, PX, ROW } from "imcf/im-ui";
-import { imVisualTestInstallation, TEST_SCROLLABLE, VisualTestHarnessState } from "visual-testing-harness";
+import {
+    imVisualTestInstallation,
+    TEST_SCROLLABLE,
+    VisualTestHarnessState
+} from "visual-testing-harness";
 import { imBaseContainerBegin, imBaseContainerEnd, imParaBegin, imParaEnd, imSubheadingBegin, imSubheadingEnd } from "./common";
 import { getPreviousResult, getUserAgentString, previousResults, previousResultsByUserAgent, UserAgentString } from "./prev-results";
 import { imButtonIsClicked } from "imcf/im-ui/components/button";
