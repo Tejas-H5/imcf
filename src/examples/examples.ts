@@ -13,7 +13,7 @@ import tutorial3 from "./pages/tutorial-3.md";
 import stillNotSure from "./pages/still-not-sure.md";
 import benchmarks from "./pages/benchmarks.md";
 
-import { assert } from "assert";
+import { assert } from "my-assert";
 import { imFpsCounterSimple } from "imcf/im-ui/components/fps-counter";
 import { imBenchmarkRunner } from "./benchmark-runner";
 

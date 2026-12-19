@@ -410,7 +410,6 @@ function imCacheEntriesEnd(c: ImCache) {
             // This was the first render. All g
             entries.idxPrev = idx;
         } else if (idx !== -2) {
-            console.log(idx, "wanted", lastIdx)
             // This was not the first render...
             throw new Error("You should be rendering the same number of things in every render cycle");
         }
@@ -549,23 +548,35 @@ function imGet<T>(
     const idx = e.idx;
     if (idx < e.entries.length) {
         if (!checkOrPatchTypeId(e.entries, idx, typeId)) {
+            let failed = 1;
             const tUnknown = e.entries[idx]
             if ((tUnknown as TypeId<unknown>).name === imHot.name) {
-                // user removed their im.Hot - we can just inline those entries now,
+                // im.Hot was removed - we can just inline those entries now,
                 // removing the imHot state in the process
                 const hotEntries = e.entries[idx + 1] as ImCacheEntries;
-                e.entries.splice(idx, 2, ...hotEntries.entries);
-                e.idxPrev += hotEntries.entries.length - 2;
-            } else {
+                const hotEntriesRendered = hotEntries.entries.slice(0, hotEntries.idx + 2);
+                e.entries.splice(idx, 2, ...hotEntriesRendered);
+                // We've added everything from hotEntriesRendered, and removed the imHot block
+                e.idxPrev += hotEntriesRendered.length - 2;
+
+                // Let's try patching that type again
+                failed = 0;
+                if (!checkOrPatchTypeId(e.entries, idx, typeId)) {
+                    failed = 2;
+                }
+            } 
+
+            if (failed !== 0) {
                 const expectedName = (e.entries[idx] as TypeId<any>).name;
                 let gotName = typeId.name;
                 let errorMessage;
 
                 errorMessage = `Expected to populate this cache entry with type=${expectedName}, but got ${gotName} . ${CONDITIONAL_RENDERING_ERROR_MESSAGE}`;
-                console.error(errorMessage, e.entries[idx], typeId);
+                console.error(errorMessage, e.entries[idx], typeId, 'failure-point=' + failed);
                 throw new Error(errorMessage);
             }
         }
+
     } else if (idx === e.entries.length) {
         e.entries.push(typeId);
         e.entries.push(initialValue);
@@ -760,7 +771,8 @@ function imKeyedBegin(c: ImCache, key: ValidKey) {
 }
 
 function imKeyedEnd(c: ImCache) {
-    imImmediateModeBlockEnd(c, INTERNAL_TYPE_KEYED_BLOCK);
+    const e = getCurrentCacheEntries(c);
+    imImmediateModeBlockEnd(c, e, INTERNAL_TYPE_KEYED_BLOCK);
 }
 
 /**
@@ -872,23 +884,23 @@ function imHot(c: ImCache, x: (c: ImCache) => void) {
     if (!checkOrPatchTypeId(e.entries, idx, imHot)) {
         isNewHotBlock = true;
         const newEntries = newCacheEntries(INTERNAL_TYPE_ARRAY_BLOCK);
-        console.log("Entries before", e.entries.length)
+        // console.log("Entries before", e.entries.length)
         const currentNextEntries = e.entries.splice(
             idx,
             e.entries.length - idx,
             imHot, newEntries
         );
-        console.log("Entries after", e.entries.length)
+        // console.log("Entries after", e.entries.length)
         newEntries.entries.push(...currentNextEntries);
-        console.log("Extracted: ", currentNextEntries.length)
+        // console.log("Extracted: ", currentNextEntries.length)
     }
     assert(e.entries[idx] === imHot);
     const tempEntries = e.entries[idx + 1] as ImCacheEntries;
 
     imCacheEntriesBegin(c, tempEntries, INTERNAL_TYPE_ARRAY_BLOCK); {
-        console.log("started", tempEntries.entries.length)
+        // console.log("started", tempEntries.entries.length)
         x(c);
-        console.log("ended", tempEntries.entries.length)
+        // console.log("ended", tempEntries.entries.length)
     } __BlockArrayEnd(c, tempEntries);
 
     if (isNewHotBlock) {
@@ -900,8 +912,8 @@ function imHot(c: ImCache, x: (c: ImCache) => void) {
             remainingEntriesIdx,
             tempEntries.entries.length - remainingEntriesIdx,
         )
-        console.log("Entries before repatch", e.entries.length)
-        console.log("remaining:", remainingEntries.length)
+        // console.log("Entries before repatch", e.entries.length)
+        // console.log("remaining:", remainingEntries.length)
         e.entries.push(...remainingEntries);
         // We removed tempEntries.entries from the main entry list, but also added the imHot, tempEntries themselves hence +2
         e.idxPrev += (-tempEntries.entries.length + 2)
@@ -976,9 +988,7 @@ function imImmediateModeBlockBegin(c: ImCache, internalType: number = INTERNAL_T
     return entries;
 }
 
-function imImmediateModeBlockEnd(c: ImCache, internalType: number = INTERNAL_TYPE_NORMAL_BLOCK) {
-    const e = getCurrentCacheEntries(c);
-
+function imImmediateModeBlockEnd(c: ImCache, e: ImCacheEntries, internalType: number = INTERNAL_TYPE_NORMAL_BLOCK) {
     if (e.internalType !== internalType) {
         const message = `Opening and closing blocks may not be lining up right. You may have missed or inserted some blocks by accident. `
             + "expected " + internalTypeToString(e.internalType) + ", got " + internalTypeToString(internalType);
@@ -1107,8 +1117,10 @@ function imSwitch(c: ImCache, key: ValidKey, cached = im.NOT_CACHED) {
 }
 
 function imSwitchEnd(c: ImCache) {
-    imImmediateModeBlockEnd(c, INTERNAL_TYPE_KEYED_BLOCK);
-    imImmediateModeBlockEnd(c, INTERNAL_TYPE_SWITCH_BLOCK);
+    const keyedBlock = getCurrentCacheEntries(c);
+    imImmediateModeBlockEnd(c, keyedBlock, INTERNAL_TYPE_KEYED_BLOCK);
+    const switchBlock = getCurrentCacheEntries(c);
+    imImmediateModeBlockEnd(c, switchBlock, INTERNAL_TYPE_SWITCH_BLOCK);
 }
 
 function __BlockArrayBegin(c: ImCache) {
@@ -1126,7 +1138,7 @@ function __BlockConditionalEnd(c: ImCache) {
         cacheEntriesOnRemove(e);
     }
 
-    imImmediateModeBlockEnd(c, INTERNAL_TYPE_CONDITIONAL_BLOCK);
+    imImmediateModeBlockEnd(c, e, INTERNAL_TYPE_CONDITIONAL_BLOCK);
 }
 
 function imFor(c: ImCache) {
@@ -1155,7 +1167,7 @@ function __BlockArrayEnd(c: ImCache, e: ImCacheEntries) {
     // we allow growing or shrinking this kind of block in particular
     e.idxPrev = idx;
 
-    imImmediateModeBlockEnd(c, INTERNAL_TYPE_ARRAY_BLOCK);
+    imImmediateModeBlockEnd(c, e, INTERNAL_TYPE_ARRAY_BLOCK);
 }
 
 type WithMemoConstant = { IM_MEMO_FIRST_EVER?: object; }
@@ -1350,7 +1362,7 @@ function imTryEnd(c: ImCache, tryState: TryState) {
     } else {
         const e = getCurrentCacheEntries(c);
         assert(e === tryState.entries);
-        imImmediateModeBlockEnd(c, INTERNAL_TYPE_TRY_BLOCK);
+        imImmediateModeBlockEnd(c, e, INTERNAL_TYPE_TRY_BLOCK);
     }
 }
 

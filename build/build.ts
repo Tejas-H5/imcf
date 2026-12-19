@@ -40,9 +40,6 @@ const ENTRYPOINT = path.join(BASE_DIR, "/src/main.ts");
 const WORKING_SOURCEMAPS_OR_FASTER_RELOAD = "working-sourcemaps"
 // const WORKING_SOURCEMAPS_OR_FASTER_RELOAD = "faster-reload"
 
-// It isn't faster for some reason??
-const USE_TSGO = true;
-
 const templateString = await fs.readFile(TEMPLATE_PATH, "utf8");
 
 const target = "{SCRIPT}";
@@ -101,7 +98,7 @@ async function runTscAndGetErrors() {
 		console.clear();
 	}
 
-	const process = USE_TSGO ? "npx tsgo" : "tsc";
+	const process = "tsc";
 	log("Linting with " + process + " ...");
 	lintingStartTime = performance.now();
 	const tscProcess = spawn(process, {

@@ -1,4 +1,4 @@
-import { assert } from "assert";
+import { assert } from "my-assert";
 import { im, ImCache, imdom, el, DomAppender } from "imcf";
 import { BLOCK, CENTER, COL, cssVars, imui, INLINE, LEFT, PX, ROW } from "imcf/im-ui";
 import { imVisualTestInstallation, TEST_SCROLLABLE, VisualTestHarnessState } from "visual-testing-harness";

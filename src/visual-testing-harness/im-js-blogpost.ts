@@ -13,7 +13,7 @@ import {
 import * as tsc from "minimal-tsc";
 import { imVisualTestInstallation, TEST_CENTERED, VisualTestHarnessState } from "visual-testing-harness";
 import { imBaseContainerBegin, imBaseContainerEnd } from "../examples/common";
-import { assert } from "assert";
+import { assert } from "my-assert";
 
 type InlineTest = {
     typescriptOriginal: string;

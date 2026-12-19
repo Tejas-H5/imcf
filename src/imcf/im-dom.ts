@@ -125,6 +125,7 @@ function appendToDomRoot(a: DomAppender<ValidElement>, child: DomAppender<any>) 
         child.parent = a;
 
         if (a.cursor === null) {
+            // console.log("appended");
             // no cursor; insert new children at the end
             a.root.appendChild(child.root)
             if (a.firstChild === null) {
@@ -141,6 +142,8 @@ function appendToDomRoot(a: DomAppender<ValidElement>, child: DomAppender<any>) 
                 assert(child.nextSibling === null)
             }
         } else {
+            // console.log("Inserted before");
+
             // insert new children before the cursor
             a.root.insertBefore(child.root, a.cursor.root)
 
@@ -160,6 +163,7 @@ function appendToDomRoot(a: DomAppender<ValidElement>, child: DomAppender<any>) 
         while (a.cursor !== null && a.cursor !== child) {
             const nextChild = a.cursor.nextSibling;
             a.cursor.root.remove();
+            // console.log("removed", a.cursor.root.textContent);
             removeDomAppender(a.cursor);
             a.cursor = nextChild;
         }
@@ -1459,8 +1463,6 @@ function createOrUpdateAnimationLoop(c: ImCache, root: HTMLElement, imNewRenderF
     type WindowWithLoop = { imcfAnimationLoop?: AnimationLoop };
     let anim = (globalThis as WindowWithLoop).imcfAnimationLoop;
     if (anim) {
-        console.log("Hot reloading...");
-
         // Clean up after the last state. Run them destructors.
         im.cacheEntriesOnDestroy(anim.c, anim.c.rootEntries);
     } else {
@@ -1499,7 +1501,6 @@ function createOrUpdateAnimationLoop(c: ImCache, root: HTMLElement, imNewRenderF
         anim.isRendering = true;
 
         try {
-            console.log("main render")
             im.CacheBegin(c, isFrame); {
                 imdom.Begin(c, root); {
                     imNewRenderFunction(c);

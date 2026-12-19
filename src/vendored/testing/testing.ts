@@ -48,13 +48,7 @@ export function newTestingContext(): Context {
 export function check(r: Result, outcome: boolean, message = ""): boolean {
 	r.checks += 1;
 	if (!outcome) {
-		if (!message) {
-			message = "check " + r.checks;
-			if (r.checksSection) {
-				message = r.checksSection + ", " + message;
-			}
-		}
-
+		message = r.checksSection + ", " + "check " + r.checks + (message ? (" - " + message) : "");
 		failure(r, "Check failed - " + message);
 	}
 	return outcome;
@@ -400,6 +394,9 @@ export function printResult(test: Result, depth: number, mode: number) {
 	if (test.fails) {
 		console.log("  ".repeat(depth + 1), "FAIL", getDisplayableName(test.name));
 		if (mode !== MODE_FAILING_SUMMARY) {
+			if (test.checksSection) {
+				console.log("  ".repeat(depth + 2), "Reached section " + test.checksSection);
+			}
 			for (const fail of test.fails) {
 				console.log("  ".repeat(depth + 2), fail);
 			}
