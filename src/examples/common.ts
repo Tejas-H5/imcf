@@ -1,4 +1,4 @@
-import { BLOCK, imui, PX, ROW } from "imcf/im-ui";
+import { BLOCK, CENTER, DisplayType, imui, PX, ROW } from "imcf/im-ui";
 import { im, imdom, el, ImCache } from "imcf";
 
 export function imHeadingBegin(c: ImCache) {
@@ -32,3 +32,18 @@ export function imBaseContainerEnd(c: ImCache) {
     imui.End(c);
 }
 
+export function imBlockBegin(
+    c: ImCache,
+    type: DisplayType,
+    align = CENTER,
+    justify = CENTER
+) {
+    const result = imui.Begin(c, type);
+    imui.Align(c, align);
+    imui.Justify(c, justify);
+    return result;
+}
+
+export function imBlockEnd(c: ImCache) {
+    imui.End(c);
+}

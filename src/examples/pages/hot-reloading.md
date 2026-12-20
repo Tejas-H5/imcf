@@ -3,6 +3,9 @@
 Make sure you've read #url[Tutorial 0, /?test=Tutorial+0+-+Immediate+Mode+Control+Flow+annotations], 
     where we learn the underpinnings of the entire framework.
 
+Follow along to this tutorial with the scratchpad in the bottom left.
+TODO(me): add the scratchpad
+
 In the AI age, there are very few things that come close to using an AI agent 
     to iterate on an idea. 
 

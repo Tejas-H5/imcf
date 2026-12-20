@@ -1208,6 +1208,10 @@ function imMemo(c: ImCache, val: unknown = true): MemoResult {
      * the code ends up a lot more readable and reuseable.
      */
 
+    // Useful for hot-reloading scenarios.
+    // Some styles are set behind IsFirstRender, others
+    // are set behind im.Memo.
+    const isFirstRender = im.IsFirstRender(c);
 
     let result: MemoResult = MEMO_NOT_CHANGED;
 

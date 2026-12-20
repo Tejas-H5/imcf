@@ -258,6 +258,7 @@ function imElBegin<K extends keyof HTMLElementTagNameMap>(
     return childAppender;
 }
 
+// TODO: audit usefulness. I haven't used it once.
 function imElBeginOffscreen<K extends keyof HTMLElementTagNameMap>(
     c: ImCache,
     r: KeyRef<K>,
@@ -869,14 +870,12 @@ function imGlobalEventSystemBegin(c: ImCache): GlobalEventSystem {
 
         function handleMouseMove(e: MouseEvent) {
             mouse.ev = e;
-            mouse.xLast = mouse.x;
-            mouse.yLast = mouse.y;
             mouse.x = e.clientX;
             mouse.y = e.clientY;
-            if (mouse.xLast >= 0 && mouse.yLast >= 0) {
-                mouse.dx += mouse.x - mouse.xLast;
-                mouse.dy += mouse.y - mouse.yLast;
-            }
+            mouse.dx += mouse.x - mouse.xLast;
+            mouse.dy += mouse.y - mouse.yLast;
+            mouse.xLast = mouse.x;
+            mouse.yLast = mouse.y;
 
             if (mouse.lastMouseOverElement !== e.target) {
                 mouse.lastMouseOverElement = e.target as ValidElement;
@@ -1533,13 +1532,18 @@ function imHot(
 ) {
     const hotState = im.GetInline(c, imHot) ??
         im.Set(c, { recovers: 0, entries: im.newCacheEntriesForHotReload(), });
+    if (im.IsFirstRender(c)) {
+        // The framework can't destroy these entries otherwise. 
+        // They need destroying for the next code to work
+        im.cacheEntriesOnDestroy(c, hotState.entries);
+    }
 
     const tryState = im.Try(c); try {
-        if (im.IsFirstRender(c)) {
-            tryState.recover();
-        }
-
         if (im.If(c) && tryState.err) {
+            if (im.IsFirstRender(c)) {
+                tryState.recover();
+            }
+
             imStr(c, "An error occured: ");
             imStr(c, "" + tryState.err);
             imElBegin(c, el.BUTTON); {
