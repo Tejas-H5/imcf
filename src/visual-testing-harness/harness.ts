@@ -22,7 +22,7 @@ export function newVisualTest(
 
 const SIDEBAR_OPEN_TRIGGER_THRESHOLD = 0.03;
 
-export function newVisualTestFromBlogLang(markup: string, modules: Module[]) {
+export function newVisualTestFromBlogLang(markup: string, modules: Module[]): VisualTest {
     const post = bl.parse(markup);
 
     let name = "Unknown";

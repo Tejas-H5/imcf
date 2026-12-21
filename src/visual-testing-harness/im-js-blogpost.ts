@@ -74,7 +74,7 @@ function getTestName(language: string): string {
     return language;
 }
 
-function inlineTestFromCodeBlock(code: string, language: string, userModules: tsc.Module[], diff?: string): InlineTest {
+export function inlineTestFromCodeBlock(code: string, language: string, userModules: tsc.Module[], diff?: string): InlineTest {
     const testState = newInlineTestState();
     const consoleStub = {
         log: (...vals: unknown[]) =>   pushLog(testState.logs, vals),

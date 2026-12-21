@@ -2,9 +2,11 @@ import { el, ev, im, ImCache, imdom, key } from "imcf";
 import { BLOCK, CENTER, COL, cssVars, EM, imui, INLINE, INLINE_BLOCK, LEFT, NA, PX, ROW, STRETCH } from "imcf/im-ui";
 import {
     imVisualTestHarness,
+    newVisualTest,
     newVisualTestFromBlogLang,
     VisualTest
 } from "visual-testing-harness";
+import * as tsc from "minimal-tsc";
 
 import overview from "./pages/overview.md";
 import installing from "./pages/installing.md";
@@ -22,7 +24,9 @@ import { imFpsCounterSimple } from "imcf/im-ui/components/fps-counter";
 import { imBenchmarkRunner } from "./benchmark-runner";
 import { imBlockBegin, imBlockEnd } from "./common";
 import { imButtonIsClicked } from "imcf/im-ui/components/button";
-import { lerp } from "imcf/im-ui/components/math-utils";
+import { clamp, inverseLerp, lerp } from "imcf/im-ui/components/math-utils";
+import { imTextInputBegin, imTextInputEnd } from "imcf/im-ui/components/text-input";
+import { imHandleTextAreaEvent, imTextAreaBegin, imTextAreaEnd } from "imcf/im-ui/components/editable-text-area";
 
 function imDivBegin(c: ImCache) {
     return imdom.ElBegin(c, el.DIV);
@@ -65,14 +69,14 @@ const tests: VisualTest[] = [
     newVisualTestFromBlogLang(overview, modules),
     newVisualTestFromBlogLang(installing, modules),
     newVisualTestFromBlogLang(tutorial0, modules),
-    newVisualTestFromBlogLang(hotReloading, modules),
+    (!import.meta.env.IS_PROD ? newVisualTestFromBlogLang(hotReloading, modules) : null),
     newVisualTestFromBlogLang(tutorial1, modules),
     newVisualTestFromBlogLang(tutorial2, modules),
     newVisualTestFromBlogLang(tutorial3, modules),
     newVisualTestFromBlogLang(benchmarks, modules),
     newVisualTestFromBlogLang(stillNotSure, modules),
     newVisualTestFromBlogLang(theEnd, modules),
-];
+].filter(t => !!t);
 
 export function imMain(c: ImCache) {
     imui.LayoutBegin(c, COL); imui.Fixed(c, 0, PX, 0, PX, 0, PX, 0, PX); {
@@ -88,139 +92,375 @@ export function imMain(c: ImCache) {
     } imui.LayoutEnd(c);
 }
 
+// TODO:
+// Nice to have:
+// - pop out into new window
 function imLiveEditScratchpad(c: ImCache) {
-    const s = im.GetInline(c, imLiveEditScratchpad) ?? im.Set(c, {
-        open: false,
-        code: "",
-        fn: (c: ImCache) => {},
-    });
+    let s; s = im.GetInline(c, imLiveEditScratchpad);
+    if (!s) {
+        const code = `
+function imMain(c: ImCache) {
+    imdom.ElBegin(c, el.DIV); {
+        imdom.Str(c, "Hello world!");
+    } imdom.ElEnd(c, el.DIV);
+}
+`;
+        s = im.Set(c, {
+            open: false,
+            version: 0,
+            code: code,
+            visualTest: inlineTestFromCodeBlock(code, "ts - user code", modules),
+        });
+    }
 
     imdom.Hot(c, c => {
         const s2 = im.GetInline(c, imLiveEditScratchpad) ?? im.Set(c, {
-            openWidth: 800,
-            openHeight: 600,
-            openX: 0, openY: 0,
-
-            dragging: false,
+            width: 900,
+            height: 600,
             x: 0, y: 0,
-            width: 0,
-            height: 0,
+
+            openT: 0,
+            opaciT: 0,
+            dragging: false,
+            anim: 0,
         });
 
         const mouse = imdom.getMouse();
 
-        let wy;
-        const root = imBlockBegin(c, COL, STRETCH); {
-            imui.Fixed(c, 0, NA, -s2.x, PX, -s2.y, PX, 0, NA);
-            imui.Padding(c, 
-                10, PX,
-                10, PX,
-                10, PX,
-                10, PX,
-            )
+        imBlockBegin(c, BLOCK); imui.Fixed(c, 0, PX, 0, NA, 0, NA, 0, PX); {
+            // Dictates where a fresh (0, 0) window will open on the screen.
+            const originOffsetX = window.innerWidth;
+            const originOffsetY = window.innerHeight / 4;
 
-            let wantedWidth = 0, wantedHeight = 0, wantedX = 0, wantedY = 0;
-            if (s.open) {
-                wantedWidth = s2.openWidth;
-                wantedHeight = s2.openHeight;
-                wantedX = s2.openX;
-                wantedY = s2.openY;
-            }
-            wy = wantedY;
+            const root = imBlockBegin(c, COL, STRETCH); {
+                const { size } = imdom.TrackSize(c);
+                const x = lerp((window.innerWidth-originOffsetX)-size.width, s2.x, s2.openT) + originOffsetX;
+                const y = lerp((window.innerHeight-originOffsetY)-size.height, s2.y, s2.openT) + originOffsetY;
+                imui.AbsoluteXY(c, x, PX, y, PX);
 
-            // Maximising/minimizing animation logic
-            const sens = 20;
-            s2.width = lerp(s2.width, wantedWidth, sens * im.getDeltaTimeSeconds(c));
-            s2.height = lerp(s2.height, wantedHeight, sens * im.getDeltaTimeSeconds(c));
-            s2.x = lerp(s2.x, wantedX, sens * im.getDeltaTimeSeconds(c));
-            s2.y = lerp(s2.y, wantedY, sens * im.getDeltaTimeSeconds(c));
-            if (im.Memo(c, s2.width))  { imdom.setStyle(c, "minWidth", s2.width + "px"); }
-            if (im.Memo(c, s2.height)) { imdom.setStyle(c, "minHeight", s2.height + "px"); }
-
-            // Scale crosshairs code
-            {
-                const centerX = window.innerWidth + s2.openX - s2.width / 2;
-                const centerY = window.innerHeight + s2.openY - s2.height / 2;
-
-                let xDir = 0, yDir = 0;
-                if (mouse.x < centerX - s2.width / 4) {
-                    xDir = -1;
-                } else if (mouse.x > centerX + s2.width / 4) {
-                    xDir = 1;
-                }
-                if (mouse.y < centerY - s2.height / 4) {
-                    yDir = -1;
-                } else if (mouse.y > centerY + s2.height / 4) {
-                    yDir = 1;
+                if (im.IsFirstRender(c)) {
+                    imdom.setStyle(c, "maxHeight", "50vh");
                 }
 
-                let wantedCursor = "move"
-                if (xDir < 0 && yDir < 0 || xDir > 0 && yDir > 0) {
-                    wantedCursor = "nwse-resize";
-                } else if (xDir > 0 && yDir < 0 || xDir < 0 && yDir > 0) {
-                    wantedCursor = "nesw-resize";
-                } else if (xDir !== 0) {
-                    wantedCursor = "ew-resize";
-                } else {
-                    wantedCursor = "ns-resize";
+                if (s.open && s2.openT < 1) {
+                    s2.openT = lerp(s2.openT, 1, 15 * im.getDeltaTimeSeconds(c));
+                } else if (!s.open && s2.openT > 0) {
+                    s2.openT = lerp(s2.openT, 0, 15 * im.getDeltaTimeSeconds(c));
                 }
+                // Maximising/minimizing animation logic
+                const sens = 20;
+                const width = lerp(0, s2.width, s2.openT);
+                const height = lerp(0, s2.height, s2.openT);
+                if (im.Memo(c, width)) { imdom.setStyle(c, "minWidth", width + "px"); }
+                if (im.Memo(c, height)) { imdom.setStyle(c, "minHeight", height + "px"); }
 
+                // Scale crosshairs code
+                let wantedCursor = "default";
+                let scaleXEnabled = false, scaleYEnabled = false;
+                if (s.open) {
+                    const centerX = window.innerWidth + s2.x - s2.width / 2;
+                    const centerY = window.innerHeight + s2.y - s2.height / 2;
+
+                    let xDir = 0, yDir = 0;
+                    if (mouse.x < centerX - s2.width / 4) {
+                        xDir = -1;
+                    } else if (mouse.x > centerX + s2.width / 4) {
+                        xDir = 1;
+                    }
+                    if (mouse.y < centerY - s2.height / 4) {
+                        yDir = -1;
+                    } else if (mouse.y > centerY + s2.height / 4) {
+                        yDir = 1;
+                    }
+
+
+                    if (xDir < 0 && yDir < 0 || xDir > 0 && yDir > 0) {
+                        wantedCursor = "nwse-resize";
+                    } else if (xDir > 0 && yDir < 0 || xDir < 0 && yDir > 0) {
+                        wantedCursor = "nesw-resize";
+                    } else if (xDir !== 0) {
+                        wantedCursor = "ew-resize";
+                    } else {
+                        wantedCursor = "ns-resize";
+                    }
+
+                }
                 if (im.Memo(c, wantedCursor)) imdom.setStyle(c, "cursor", wantedCursor);
                 if (im.IsFirstRender(c)) {
                     imdom.setStyle(c, "userSelect", "none");
                 }
-            }
 
-            // Top bar
-            imBlockBegin(c, ROW, CENTER, LEFT); {
-                imui.Bg(c, cssVars.bg2);
-
-                if (im.IsFirstRender(c)) {
-                    imdom.setStyle(c, "cursor", "move");
-                    imdom.setStyle(c, "userSelect", "none");
-                }
-
-                if (imdom.hasMousePress(c) && mouse.leftMouseButton) {
-                    s2.dragging = true;
-                } else if (!mouse.leftMouseButton) {
-                    s2.dragging = false;
-                }
-                if (s2.dragging) {
-                    const updateImmediately = Math.abs(s2.openX - s2.x) < 0.001;
-
-                    s2.openX += mouse.dx;
-                    s2.openY += mouse.dy;
-
-                    // Need this so that un-minimizing animates smoothly, but
-                    // actually dragging the window is instant
-                    if (updateImmediately) {
-                        s2.x = s2.openX;
-                        s2.y = s2.openY;
+                // Top bar
+                const topBar = imBlockBegin(c, ROW, CENTER, LEFT); {
+                    if (im.IsFirstRender(c)) {
+                        imdom.setStyle(c, "border", "1px solid " + cssVars.fg);
+                        imdom.setStyle(c, "paddingLeft", "10px");
+                        imdom.setStyle(c, "cursor", "move");
+                        imdom.setStyle(c, "userSelect", "none");
                     }
 
-                    if (s2.openX < -window.innerWidth + s2.width)   { s2.openX = -window.innerWidth + s2.width; }
-                    if (s2.openY < -window.innerHeight + s2.height) { s2.openY = -window.innerHeight + s2.height; }
-                    if (s2.openX > 0) { s2.openX = 0 }
-                    if (s2.openY > 0) { s2.openY = 0; }
-                }
+                    imui.Bg(c, cssVars.bg2);
 
-                imdom.Str(c, "Scratchpad");
+                    if (imdom.hasMousePress(c) && mouse.leftMouseButton) {
+                        s2.dragging = true;
+                    } else if (!mouse.leftMouseButton) {
+                        s2.dragging = false;
+                    }
+                    if (s2.dragging) {
+                        const updateImmediately = Math.abs(s2.x - s2.x) < 0.001;
 
-                imui.Flex1(c);
-                if (imButtonIsClicked(c, s.open ? "-" : "+", s.open)) {
-                    s.open = !s.open
-                }
-            } imBlockEnd(c);
+                        s2.x += mouse.dx;
+                        s2.y += mouse.dy;
 
-            // Window
-            imBlockBegin(c, COL, CENTER, LEFT); imui.Flex(c); {
-                imui.Bg(c, cssVars.bg);
-                if (im.IsFirstRender(c)) {
-                    imdom.setStyle(c, "cursor", "default")
+                        // Need this so that un-minimizing animates smoothly, but
+                        // actually dragging the window is instant
+                        if (updateImmediately) {
+                            s2.x = s2.x;
+                            s2.y = s2.y;
+                        }
+                    }
+
+                    // This code prevents the draggable area from leaving view
+                    const { size: topBarSize } = imdom.TrackSize(c);
+                    const topBarWidth = topBarSize.width;
+                    const topBarHeight = topBarSize.height;
+                    s2.x = clamp(s2.x, -originOffsetX, window.innerWidth - topBarWidth - originOffsetX);
+                    s2.y = clamp(s2.y, -originOffsetY, window.innerHeight - topBarHeight - originOffsetY);
+
+                    imdom.Str(c, "Scratchpad");
+
+                    imui.Flex1(c);
+                    if (imButtonIsClicked(c, s.open ? "-" : "+", s.open)) {
+                        s.open = !s.open
+                    }
+                } imBlockEnd(c);
+
+                const windowFadeTime = 0.1;
+                if (imdom.hasMouseOver(c) && s2.opaciT < 1) {
+                    s2.opaciT += im.getDeltaTimeSeconds(c) / windowFadeTime
+                } else if (!imdom.hasMouseOver(c) && s2.opaciT > 0) {
+                    s2.opaciT -= im.getDeltaTimeSeconds(c) / windowFadeTime
                 }
+                const windowOpacity = lerp(0.5, 1, s2.opaciT);
+
+                // Window
+                if (im.If(c) && s.open) {
+                    imBlockBegin(c, ROW, STRETCH); imui.Flex(c); {
+                        imui.Opacity(c, windowOpacity);
+
+                        imui.Bg(c, cssVars.bg);
+                        if (im.IsFirstRender(c)) {
+                            imdom.setStyle(c, "cursor", "default")
+                        }
+
+                        const split = im.GetInline(c, imLiveEditScratchpad) ??
+                            im.Set(c, { vSplit: 0.5, dragging: false });
+
+                        // TODO: the code we wrote
+                        imui.Begin(c, COL); imui.Flex(c, split.vSplit); imui.ScrollOverflow(c); {
+                            im.KeyedBegin(c, s.visualTest); {
+                                imRenderWithErrorBoundary(c, s.visualTest.renderFn);
+                            } im.KeyedEnd(c);
+                        } imui.End(c);
+
+                        // Middle draggable splitter thing
+                        imui.Begin(c, BLOCK); imui.Size(c, 10, PX, 0, NA); {
+                            const mouse = imdom.getMouse();
+                            if (imdom.hasMousePress(c) && mouse.leftMouseButton) split.dragging = true;
+                            if (!mouse.leftMouseButton) split.dragging = false;
+
+                            if (im.IsFirstRender(c)) imdom.setStyle(c, "transition", "background-color 0.1s ease-in");
+                            if (im.IsFirstRender(c)) imdom.setStyle(c, "cursor", "ew-resize");
+                            if (im.IsFirstRender(c)) imdom.setStyle(c, "userSelect", "none");
+
+                            imui.Bg(c, (imdom.hasMouseOver(c) || split.dragging) ? cssVars.fg : "");
+
+                            if (im.Memo(c, mouse.x) && split.dragging) {
+                                const rect = root.getBoundingClientRect();
+                                split.vSplit = inverseLerp(mouse.x, rect.left, rect.right);
+                            }
+                        } imui.End(c);
+
+                        imui.Begin(c, BLOCK); imui.Flex(c, 1 - split.vSplit); imui.ScrollOverflow(c); {
+                            if (im.IsFirstRender(c)) {
+                                imdom.setStyle(c, "fontFamily", "monospace");
+                                imdom.setStyle(c, "fontSize", "0.9rem");
+                            }
+
+                            const [, textArea] = imTextAreaBegin(c, { value: s.code, version: s.version }); {
+                                if (im.IsFirstRender(c)) {
+                                    imdom.setAttr(c, "spellcheck", "false");
+                                }
+
+                                const ev = imHandleTextAreaEvent(c, textArea);
+                                if (ev) {
+                                    if (ev.newText) {
+                                        try {
+                                            s.code = ev.newText;
+                                            s.version += 1;
+                                            const newVisualTest = inlineTestFromCodeBlock(s.code, "ts - user code", modules)
+                                            s.visualTest = newVisualTest;
+                                            const fn = newVisualTest.renderFn; 
+                                            s.visualTest.renderFn = (c: ImCache) => {
+                                                imdom.Hot(c, fn);
+                                            }
+                                        } catch (e) {
+                                            console.error(e)
+                                        }
+                                    }
+                                }
+                            } imTextAreaEnd(c);
+                        } imui.End(c);
+                    } imBlockEnd(c);
+                } im.IfEnd(c);
             } imBlockEnd(c);
         } imBlockEnd(c);
-        imdom.Str(c, wy);
-        imdom.Str(c, s2.y);
     });
+}
+
+function imRenderWithErrorBoundary(
+    c: ImCache,
+    test: (c: ImCache) => void,
+) {
+    const tryState = im.Try(c); try {
+        const { err, recover } = tryState;
+        if (im.If(c) && !err) {
+            test(c);
+        } else {
+            im.IfElse(c);
+
+            imui.Begin(c, BLOCK); {
+                imdom.Str(c, "An error occured while rendering your component: ");
+                if (imButtonIsClicked(c, "Try again")) {
+                    recover();
+                }
+            } imui.End(c);
+            imui.Begin(c, BLOCK); {
+                imdom.Str(c, err);
+            } imui.End(c);
+        } im.IfEnd(c);
+    } catch (err) {
+        im.Catch(c, tryState, err);
+    } im.TryEnd(c, tryState);
+}
+
+function newInlineTestState(): InlineTestState {
+    return {
+        logs:   [],
+        warns:  [],
+        errors: [],
+    };
+}
+type InlineTestState = {
+    logs:   unknown[][];
+    warns:  unknown[][];
+    errors: unknown[][];
+};
+function pushLog(logs: any[], vals: any) {
+    logs.push(vals);
+    if (logs.length > 10) {
+        logs.shift();
+    }
+    console.log(...vals);
+}
+
+function inlineTestFromCodeBlock(
+    code: string,
+    language: string,
+    userModules: tsc.Module[],
+    diff?: string
+) {
+    const testState = newInlineTestState();
+    const consoleStub = {
+        log: (...vals: unknown[]) =>   pushLog(testState.logs, vals),
+        warn: (...vals: unknown[]) =>  pushLog(testState.warns, vals),
+        error: (...vals: unknown[]) => pushLog(testState.errors, vals),
+    };
+
+    const modules: tsc.Module[] = [
+        ...userModules,
+        { namespace: "console", env: consoleStub },
+    ];
+
+    const transformResult = tsc.transform(code, modules);
+
+    const firstMethod = Object.values(transformResult.values)
+            .filter(m => m.name.startsWith("im"))[0] ?? undefined;
+
+    return {
+        typescriptOriginal: code,
+        typescriptToDiffAgainst: diff,
+        compiledJavascript: transformResult.javaScript,
+        renderFn: (c: ImCache) => {
+            if (im.If(c) && transformResult.error) {
+                imui.Begin(c, BLOCK); {
+                    imdom.Str(c, "An error has occured during compilation");
+                } imui.End(c);
+                imui.Begin(c, BLOCK); {
+                    imdom.Str(c, transformResult.error);
+                } imui.End(c);
+                imdom.Str(c, transformResult.codeGenCode);
+            } else { 
+                im.Else(c)
+                
+                const tryState = im.Try(c); try {
+                    if (im.If(c) && tryState.err) {
+                        imui.Begin(c, BLOCK); {
+                            imdom.Str(c, "An error has occured at runtime:");
+                        } imui.End(c);
+                        imui.Begin(c, BLOCK); {
+                            imdom.Str(c, tryState.err);
+                        } imui.End(c);
+
+                        const state = im.GetInline(c, inlineTestFromCodeBlock) ??
+                                im.Set(c, { isUndefinedError: false });
+
+                        if (im.Memo(c, tryState.err)) {
+                            state.isUndefinedError = false;
+                            if (tryState.err instanceof Error) {
+                                if (tryState.err.message.endsWith("is not defined")) {
+                                    state.isUndefinedError = true;
+                                }
+                            }
+                        }
+
+                        if (im.If(c) && state.isUndefinedError) {
+                            imui.Begin(c, BLOCK); {
+                                imdom.Str(c, transformResult.javaScript);
+                            } imui.End(c);
+                        } im.IfEnd(c);
+                    } else { 
+                        im.Else(c);
+
+                        imdom.Hot(c, c => {
+                            if (im.IsFirstRender(c)) {
+                                testState.logs.length = 0;
+                                testState.warns.length = 0;
+                                testState.errors.length = 0;
+                            }
+
+                            firstMethod(c);
+                            if (im.If(c) && testState.logs.length > 0) {
+                                imui.Begin(c, BLOCK); {
+                                    imdom.Str(c, "Logs");
+                                } imui.End(c);
+                                imui.Begin(c, BLOCK); {
+                                    im.For(c); for (const logLine of testState.logs) {
+                                        imui.Begin(c, BLOCK); {
+                                            im.For(c); for (const val of logLine) {
+                                                imdom.StrFmt(c, val, JSON.stringify);
+                                                imdom.Str(c, " ");
+                                            } im.ForEnd(c);
+                                        } imui.End(c);
+                                    } im.ForEnd(c);
+                                } imui.End(c);
+                            } im.IfEnd(c);
+                        })
+                    } im.IfEnd(c);
+                } catch(err) {
+                    im.Catch(c, tryState, err);
+                } im.TryEnd(c, tryState);
+            } im.IfEnd(c);
+        }
+    };
 }
