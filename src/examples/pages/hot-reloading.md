@@ -3,9 +3,6 @@
 Make sure you've read #url[Tutorial 0, /?test=Tutorial+0+-+Immediate+Mode+Control+Flow+annotations], 
     where we learn the underpinnings of the entire framework.
 
-Follow along to this tutorial with the scratchpad in the bottom left.
-TODO(me): add the scratchpad
-
 In the AI age, there are very few things that come close to using an AI agent 
     to iterate on an idea. 
 
@@ -100,4 +97,4 @@ You can mess around with the region inside `im.Hot` as much as you want.
 Each time you break it, it's internal state gets wiped and the component rerenders
     from scratch, so it's useful to put state you want retain for prototyping
     outside the island.
-
+The scratchpad in the bottom-right corner was implemented with `im.Hot` internally.

@@ -66,10 +66,12 @@ const modules = [
 ]
 
 const tests: VisualTest[] = [
+    // An example of how you can mark something as a draft:
+    // (!import.meta.env.IS_PROD ? newVisualTestFromBlogLang(hotReloading, modules) : null),
     newVisualTestFromBlogLang(overview, modules),
     newVisualTestFromBlogLang(installing, modules),
     newVisualTestFromBlogLang(tutorial0, modules),
-    (!import.meta.env.IS_PROD ? newVisualTestFromBlogLang(hotReloading, modules) : null),
+    newVisualTestFromBlogLang(hotReloading, modules),
     newVisualTestFromBlogLang(tutorial1, modules),
     newVisualTestFromBlogLang(tutorial2, modules),
     newVisualTestFromBlogLang(tutorial3, modules),
@@ -278,12 +280,18 @@ function imMain(c: ImCache) {
                 } imBlockEnd(c);
 
                 const windowFadeTime = 0.1;
+                let mouseOver = false;
                 if (imdom.hasMouseOver(c) && s2.opaciT < 1) {
                     s2.opaciT += im.getDeltaTimeSeconds(c) / windowFadeTime
+                    mouseOver = true;
                 } else if (!imdom.hasMouseOver(c) && s2.opaciT > 0) {
                     s2.opaciT -= im.getDeltaTimeSeconds(c) / windowFadeTime
                 }
                 const windowOpacity = lerp(0.5, 1, s2.opaciT);
+
+                if (im.Memo(c, mouseOver)) {
+                    imdom.setStyle(c, "userSelect", mouseOver ? "" : "none");
+                }
 
                 // Window
                 if (im.If(c) && s.open) {
