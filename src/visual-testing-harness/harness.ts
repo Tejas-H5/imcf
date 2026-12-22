@@ -203,7 +203,7 @@ export function imVisualTestHarness(
                         }
                     } imui.End(c);
 
-                    imRenderWithErrorBoundary(c, s, currentTest.code);
+                    imRenderWithErrorBoundary(c, s, currentTest.code, currentTest.name);
 
                     const scrollEndEv = imdom.On(c, ev.SCROLLEND);
                     if (scrollEndEv) {
@@ -307,13 +307,17 @@ export function imVisualTestHarness(
 export function imRenderWithErrorBoundary(
     c: ImCache,
     harness: VisualTestHarnessState,
-    test: (c: ImCache, harness: VisualTestHarnessState) => void
+    test: (c: ImCache, harness: VisualTestHarnessState) => void,
+    testName: string,
 ) {
     im.Switch(c, test.name, im.CACHED); {
         const tryState = im.Try(c); try {
             const { err, recover } = tryState;
             if (im.If(c) && !err) {
-                test(c, harness);
+                // Keying on the name instead of the object allows hot-reloading to work
+                im.KeyedBegin(c, testName); {
+                    test(c, harness);
+                } im.KeyedEnd(c);
             } else {
                 im.IfElse(c);
 

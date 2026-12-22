@@ -1568,12 +1568,9 @@ function imHot(
             im.IfElse(c);
 
             im.HotReloadBlockBegin(c, hotState.entries); {
-                // Prevents user code popping off the hot-reload container from the UI stack
-                im.pushParent(c, imHot, hotState); {
-                    const parentCount = c.parentStack.length;
-                    x(c);
-                    assert(parentCount === c.parentStack.length, "Stack pushes and stack pops don't match");
-                } im.popParent(c, imHot);
+                const parentCount = c.parentStack.length;
+                x(c);
+                assert(parentCount === c.parentStack.length, "Stack pushes and stack pops don't match");
             } im.HotReloadBlockEnd(c, hotState.entries);
 
             hotState.recovers = 0;

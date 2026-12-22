@@ -925,10 +925,15 @@ function newCacheEntriesForHotReload(): ImCacheEntries {
  * hot-reload, then put something different on the end, hot-reload again.
  */
 function imHotReloadBlockBegin(c: ImCache, e: ImCacheEntries) {
-    imCacheEntriesBegin(c, e, INTERNAL_TYPE_ARRAY_BLOCK);
+    const entries = imCacheEntriesBegin(c, e, INTERNAL_TYPE_ARRAY_BLOCK);
+    // Prevents the hot-reload block getting pushed off the stack by hot code.
+    // It's also useful that it's in im-core - the core framework could then
+    // call getParent(c, imHotReloadBlockBegin) to check if we're inside a hot block if it wanted to.
+    pushParent(c, imHotReloadBlockBegin, entries);
 }
 
 function imHotReloadBlockEnd(c: ImCache, e: ImCacheEntries) {
+    popParent(c, imHotReloadBlockBegin);
     __BlockArrayEnd(c, e);
     // Unlike a for-loop, the hot-reload block should probably
     // shrink itself so that we can put new items at a particular spot
@@ -1216,11 +1221,6 @@ function imMemo(c: ImCache, val: unknown = true): MemoResult {
      * the code ends up a lot more readable and reuseable.
      */
 
-    // Useful for hot-reloading scenarios.
-    // Some styles are set behind IsFirstRender, others
-    // are set behind im.Memo.
-    const isFirstRender = im.IsFirstRender(c);
-
     let result: MemoResult = MEMO_NOT_CHANGED;
 
     const e = getCurrentCacheEntries(c);
@@ -1345,20 +1345,6 @@ function getRenderCount(c: ImCache) {
 
 function setRenderFn(c: ImCache, imRenderFn: ImCacheRerenderFn) {
     c.renderFn = imRenderFn;
-}
-
-const HOT_RELOAD_UNKNOWN = 0;
-const HOT_RELOAD_ADDED   = 1;
-const HOT_RELOAD_REMOVED = 2;
-
-export type HotReloadHint = 
-    | typeof HOT_RELOAD_UNKNOWN
-    | typeof HOT_RELOAD_ADDED
-    | typeof HOT_RELOAD_REMOVED;
-
-type WithHotReloadHint = { imcfHotReloadHint?: HotReloadHint };
-function setHotReloadHint(hint: HotReloadHint) {
-    (globalThis as WithHotReloadHint).imcfHotReloadHint = hint;
 }
 
 export const im = {

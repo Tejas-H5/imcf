@@ -85,7 +85,9 @@ export function imVisualTestInstallation(
                 // being able to scroll through the whole output over that.
                 // imui.Justify(c, center ? CENTER : NONE);
 
-                imRenderWithErrorBoundary2(c, test);
+                im.KeyedBegin(c, title); {
+                    imRenderWithErrorBoundary2(c, test);
+                } im.KeyedEnd(c);
             } imui.End(c);
 
             // Middle draggable splitter thing

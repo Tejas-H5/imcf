@@ -172,7 +172,7 @@ function newKanbanTask(name: string): KanbanTask {
 
 function newKanbanBoard(): KanbanBoard {
     const kanbanBoard: KanbanBoard = {
-        columns: ["Todo", "In Progres", "Done"].map(newKanbanColumn),
+        columns: ["Todo", "In Progress", "Done"].map(newKanbanColumn),
     };
     // TODO: remove this testing code later
     kanbanBoard.columns.forEach((c, i) => c.tasks.push(newKanbanTask("Task " + i)));
@@ -274,7 +274,7 @@ function newKanbanTask(name: string): KanbanTask {
 
 function newKanbanBoard(): KanbanBoard {
     const kanbanBoard: KanbanBoard = {
-        columns: ["Todo", "In Progres", "Done"].map(newKanbanColumn),
+        columns: ["Todo", "In Progress", "Done"].map(newKanbanColumn),
     };
     // TODO: remove this testing code later
     kanbanBoard.columns.forEach((c, i) => c.tasks.push(newKanbanTask("Task " + i)));
@@ -435,7 +435,7 @@ function newKanbanTask(name: string): KanbanTask {
 
 function newKanbanBoard(): KanbanBoard {
     const kanbanBoard: KanbanBoard = {
-        columns: ["Todo", "In Progres", "Done"].map(newKanbanColumn),
+        columns: ["Todo", "In Progress", "Done"].map(newKanbanColumn),
     };
     // TODO: remove this testing code later
     kanbanBoard.columns.forEach((c, i) => c.tasks.push(newKanbanTask("Task " + i)));
@@ -609,7 +609,7 @@ function newKanbanTask(name: string): KanbanTask {
 
 function newKanbanBoard(): KanbanBoard {
     const kanbanBoard: KanbanBoard = {
-        columns: ["Todo", "In Progres", "Done"].map(newKanbanColumn),
+        columns: ["Todo", "In Progress", "Done"].map(newKanbanColumn),
     };
     // TODO: remove this testing code later
     kanbanBoard.columns.forEach((c, i) => c.tasks.push(newKanbanTask("Task " + i)));
@@ -827,7 +827,7 @@ function newKanbanTask(name: string): KanbanTask {
 
 function newKanbanBoard(): KanbanBoard {
     const kanbanBoard: KanbanBoard = {
-        columns: ["Todo", "In Progres", "Done"].map(newKanbanColumn),
+        columns: ["Todo", "In Progress", "Done"].map(newKanbanColumn),
     };
     // TODO: remove this testing code later
     kanbanBoard.columns.forEach((c, i) => {
@@ -1145,7 +1145,7 @@ function newKanbanTask(name: string): KanbanTask {
 
 function newKanbanBoard(): KanbanBoard {
     const kanbanBoard: KanbanBoard = {
-        columns: ["Todo", "In Progres", "Done"].map(newKanbanColumn),
+        columns: ["Todo", "In Progress", "Done"].map(newKanbanColumn),
     };
     // TODO: remove this testing code later
     kanbanBoard.columns.forEach((c, i) => {
@@ -1458,7 +1458,7 @@ function newKanbanTask(name: string): KanbanTask {
 
 function newKanbanBoard(): KanbanBoard {
     const kanbanBoard: KanbanBoard = {
-        columns: ["Todo", "In Progres", "Done"].map(newKanbanColumn),
+        columns: ["Todo", "In Progress", "Done"].map(newKanbanColumn),
     };
     // TODO: remove this testing code later
     kanbanBoard.columns.forEach((c, i) => {
@@ -1790,7 +1790,7 @@ function newKanbanTask(name: string): KanbanTask {
 
 function newKanbanBoard(): KanbanBoard {
     const kanbanBoard: KanbanBoard = {
-        columns: ["Todo", "In Progres", "Done"].map(newKanbanColumn),
+        columns: ["Todo", "In Progress", "Done"].map(newKanbanColumn),
     };
     // TODO: remove this testing code later
     kanbanBoard.columns.forEach((c, i) => {
@@ -2133,7 +2133,7 @@ function newKanbanTask(name: string): KanbanTask {
 
 function newKanbanBoard(): KanbanBoard {
     const kanbanBoard: KanbanBoard = {
-        columns: ["Todo", "In Progres", "Done"].map(newKanbanColumn),
+        columns: ["Todo", "In Progress", "Done"].map(newKanbanColumn),
     };
     // TODO: remove this testing code later
     kanbanBoard.columns.forEach((c, i) => {
