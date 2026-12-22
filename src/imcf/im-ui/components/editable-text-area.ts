@@ -66,7 +66,11 @@ export type SimpleTextAreaEvent = {
 }
 
 
-export function imHandleTextAreaEvent(c: ImCache, textArea: HTMLTextAreaElement): SimpleTextAreaEvent | undefined {
+export function imHandleTextAreaEvent(
+    c: ImCache,
+    textArea: HTMLTextAreaElement,
+    config = defaultEditableTextAreaConfig,
+): SimpleTextAreaEvent | undefined {
     let result: SimpleTextAreaEvent | undefined;
 
 
@@ -84,7 +88,7 @@ export function imHandleTextAreaEvent(c: ImCache, textArea: HTMLTextAreaElement)
 
     const keyboardEvent = imdom.On(c, ev.KEYDOWN);
     if (keyboardEvent) {
-        if (doExtraTextAreaInputHandling(keyboardEvent, textArea, defaultEditableTextAreaConfig)) {
+        if (doExtraTextAreaInputHandling(keyboardEvent, textArea, config)) {
             result = { newText: textArea.value };
         }
     }

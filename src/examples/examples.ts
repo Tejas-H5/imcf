@@ -26,7 +26,7 @@ import { imBlockBegin, imBlockEnd } from "./common";
 import { imButtonIsClicked } from "imcf/im-ui/components/button";
 import { clamp, inverseLerp, lerp } from "imcf/im-ui/components/math-utils";
 import { imTextInputBegin, imTextInputEnd } from "imcf/im-ui/components/text-input";
-import { imHandleTextAreaEvent, imTextAreaBegin, imTextAreaEnd } from "imcf/im-ui/components/editable-text-area";
+import { defaultEditableTextAreaConfig, EditableTextAreaConfig, imHandleTextAreaEvent, imTextAreaBegin, imTextAreaEnd } from "imcf/im-ui/components/editable-text-area";
 
 function imDivBegin(c: ImCache) {
     return imdom.ElBegin(c, el.DIV);
@@ -92,6 +92,11 @@ export function imMain(c: ImCache) {
     } imui.LayoutEnd(c);
 }
 
+const editorConfig: EditableTextAreaConfig = {
+    ...defaultEditableTextAreaConfig,
+    useSpacesInsteadOfTabs: true,
+};
+
 // TODO:
 // Nice to have:
 // - pop out into new window
@@ -133,9 +138,11 @@ function imMain(c: ImCache) {
             const originOffsetY = window.innerHeight / 4;
 
             const root = imBlockBegin(c, COL, STRETCH); {
-                const { size } = imdom.TrackSize(c);
-                const x = lerp((window.innerWidth-originOffsetX)-size.width, s2.x, s2.openT) + originOffsetX;
-                const y = lerp((window.innerHeight-originOffsetY)-size.height, s2.y, s2.openT) + originOffsetY;
+                const rect = root.getBoundingClientRect();
+                const centerX = rect.x + 0.5 * rect.width;
+                const centerY = rect.y + 0.5 * rect.height;
+                const x = lerp((window.innerWidth-originOffsetX)-rect.width, s2.x, s2.openT) + originOffsetX;
+                const y = lerp((window.innerHeight-originOffsetY)-rect.height, s2.y, s2.openT) + originOffsetY;
                 imui.AbsoluteXY(c, x, PX, y, PX);
 
                 if (im.IsFirstRender(c)) {
@@ -147,51 +154,86 @@ function imMain(c: ImCache) {
                 } else if (!s.open && s2.openT > 0) {
                     s2.openT = lerp(s2.openT, 0, 15 * im.getDeltaTimeSeconds(c));
                 }
+
                 // Maximising/minimizing animation logic
-                const sens = 20;
                 const width = lerp(0, s2.width, s2.openT);
                 const height = lerp(0, s2.height, s2.openT);
-                if (im.Memo(c, width)) { imdom.setStyle(c, "minWidth", width + "px"); }
+                if (im.Memo(c, width))  { imdom.setStyle(c, "minWidth", width + "px"); }
                 if (im.Memo(c, height)) { imdom.setStyle(c, "minHeight", height + "px"); }
 
-                // Scale crosshairs code
-                let wantedCursor = "default";
-                let scaleXEnabled = false, scaleYEnabled = false;
-                if (s.open) {
-                    const centerX = window.innerWidth + s2.x - s2.width / 2;
-                    const centerY = window.innerHeight + s2.y - s2.height / 2;
+                imui.Begin(c, BLOCK); {
+                    imui.Absolute(c, 
+                        -15, PX, -15, PX,
+                        -15, PX, -15, PX,
+                    );
+                    imui.ZIndex(c, -1);
 
-                    let xDir = 0, yDir = 0;
-                    if (mouse.x < centerX - s2.width / 4) {
-                        xDir = -1;
-                    } else if (mouse.x > centerX + s2.width / 4) {
-                        xDir = 1;
-                    }
-                    if (mouse.y < centerY - s2.height / 4) {
-                        yDir = -1;
-                    } else if (mouse.y > centerY + s2.height / 4) {
-                        yDir = 1;
+                    const scaleState = im.GetInline(c, imLiveEditScratchpad) ?? im.Set(c, {
+                        dragging: false,
+                        xDir: 0, yDir: 0,
+                    });
+
+                    if (im.IsFirstRender(c)) {
+                        imdom.setStyle(c, "userSelect", "none");
                     }
 
-
-                    if (xDir < 0 && yDir < 0 || xDir > 0 && yDir > 0) {
-                        wantedCursor = "nwse-resize";
-                    } else if (xDir > 0 && yDir < 0 || xDir < 0 && yDir > 0) {
-                        wantedCursor = "nesw-resize";
-                    } else if (xDir !== 0) {
-                        wantedCursor = "ew-resize";
-                    } else {
-                        wantedCursor = "ns-resize";
+                    if (imdom.hasMousePress(c) && mouse.leftMouseButton) {
+                        scaleState.dragging = true;
+                    } else if (!mouse.leftMouseButton) {
+                        scaleState.dragging = false;
+                    }
+                    if (scaleState.dragging) {
+                        if (scaleState.xDir !== 0) {
+                            if (scaleState.xDir < 0) {
+                                s2.x += mouse.dx;
+                            }
+                            s2.width += scaleState.xDir * mouse.dx;
+                        }
+                        if (scaleState.yDir !== 0) {
+                            if (scaleState.yDir < 0) {
+                                s2.y += mouse.dy;
+                            }
+                            s2.height += scaleState.yDir * mouse.dy;
+                        }
                     }
 
-                }
-                if (im.Memo(c, wantedCursor)) imdom.setStyle(c, "cursor", wantedCursor);
-                if (im.IsFirstRender(c)) {
-                    imdom.setStyle(c, "userSelect", "none");
-                }
+                    // Scale crosshairs code
+                    let wantedCursor = "";
+                    if (!scaleState.dragging) {
+                        let xDir = 0, yDir = 0;
+                        if (s.open) {
+                            const halfWidth = (s2.width / 2) - 10;
+                            const halfHeight = (s2.height / 2) - 10;
+                            if (mouse.x < centerX - halfWidth) {
+                                xDir = -1;
+                            } else if (mouse.x > centerX + halfWidth) {
+                                xDir = 1;
+                            }
+                            if (mouse.y < centerY - halfHeight) {
+                                yDir = -1;
+                            } else if (mouse.y > centerY + halfHeight) {
+                                yDir = 1;
+                            }
+
+                            if (xDir < 0 && yDir < 0 || xDir > 0 && yDir > 0) {
+                                wantedCursor = "nwse-resize";
+                            } else if (xDir > 0 && yDir < 0 || xDir < 0 && yDir > 0) {
+                                wantedCursor = "nesw-resize";
+                            } else if (xDir !== 0) {
+                                wantedCursor = "ew-resize";
+                            } else if (yDir !== 0) {
+                                wantedCursor = "ns-resize";
+                            }
+                        }
+                        scaleState.xDir = xDir;
+                        scaleState.yDir = yDir;
+                    }
+
+                    if (im.Memo(c, wantedCursor)) imdom.setStyle(c, "cursor", wantedCursor);
+                } imui.End(c);
 
                 // Top bar
-                const topBar = imBlockBegin(c, ROW, CENTER, LEFT); {
+                imBlockBegin(c, ROW, CENTER, LEFT); {
                     if (im.IsFirstRender(c)) {
                         imdom.setStyle(c, "border", "1px solid " + cssVars.fg);
                         imdom.setStyle(c, "paddingLeft", "10px");
@@ -247,11 +289,7 @@ function imMain(c: ImCache) {
                 if (im.If(c) && s.open) {
                     imBlockBegin(c, ROW, STRETCH); imui.Flex(c); {
                         imui.Opacity(c, windowOpacity);
-
                         imui.Bg(c, cssVars.bg);
-                        if (im.IsFirstRender(c)) {
-                            imdom.setStyle(c, "cursor", "default")
-                        }
 
                         const split = im.GetInline(c, imLiveEditScratchpad) ??
                             im.Set(c, { vSplit: 0.5, dragging: false });
@@ -287,14 +325,17 @@ function imMain(c: ImCache) {
                                 imdom.setStyle(c, "fontSize", "0.9rem");
                             }
 
-                            const [, textArea] = imTextAreaBegin(c, { value: s.code, version: s.version }); {
+                            const [, textArea] = imTextAreaBegin(c, {
+                                value: s.code,
+                                version: s.version,
+                            }); {
                                 if (im.IsFirstRender(c)) {
                                     imdom.setAttr(c, "spellcheck", "false");
                                 }
 
-                                const ev = imHandleTextAreaEvent(c, textArea);
+                                const ev = imHandleTextAreaEvent(c, textArea, editorConfig);
                                 if (ev) {
-                                    if (ev.newText) {
+                                    if (ev.newText !== undefined) {
                                         try {
                                             s.code = ev.newText;
                                             s.version += 1;
@@ -439,7 +480,7 @@ function inlineTestFromCodeBlock(
                                 testState.errors.length = 0;
                             }
 
-                            firstMethod(c);
+                            firstMethod?.(c);
                             if (im.If(c) && testState.logs.length > 0) {
                                 imui.Begin(c, BLOCK); {
                                     imdom.Str(c, "Logs");

@@ -3,7 +3,7 @@ import { assert } from "./assert";
 import { EL } from "./el";
 import { EL_SVG } from "./elsvg";
 import { EV } from "./ev";
-import { im, ImCache, ImCacheRerenderFn } from "./im-core";
+import { im, ImCache, ImCacheEntries, ImCacheRerenderFn } from "./im-core";
 import { KEY } from "./key";
 
 ///////////////////////////
@@ -366,7 +366,10 @@ function imElCreate<K extends keyof HTMLElementTagNameMap>(
     return childAppender;
 }
 
-function imElEnd(c: ImCache, r: KeyRef<keyof HTMLElementTagNameMap | keyof SVGElementTagNameMap>) {
+function imElEnd(
+    c: ImCache,
+    r: KeyRef<keyof HTMLElementTagNameMap | keyof SVGElementTagNameMap>,
+) {
     const appender = getCurrentAppender(c);
     assert(appender.keyRef === r) // make sure we're popping the right thing
 
@@ -1520,6 +1523,11 @@ function createOrUpdateAnimationLoop(c: ImCache, root: HTMLElement, imNewRenderF
     return [anim, shouldStartAnimationLoop];
 }
 
+type HotState = {
+    recovers: number;
+    entries: ImCacheEntries;
+}
+
 /**
  * Creates an island where rendering errors that would otherwise brick the page
  * get instantly retried with fresh state.
@@ -1529,9 +1537,10 @@ function createOrUpdateAnimationLoop(c: ImCache, root: HTMLElement, imNewRenderF
 function imHot(
     c: ImCache,
     x: (c: ImCache) => void,
-) {
-    const hotState = im.GetInline(c, imHot) ??
+): HotState {
+    const hotState = im.Get(c, imHot) ??
         im.Set(c, { recovers: 0, entries: im.newCacheEntriesForHotReload(), });
+
     if (im.IsFirstRender(c)) {
         // The framework can't destroy these entries otherwise. 
         // They need destroying for the next code to work
@@ -1546,6 +1555,9 @@ function imHot(
 
             imStr(c, "An error occured: ");
             imStr(c, "" + tryState.err);
+            imElBegin(c, el.DIV); {
+                imStr(c, "" + tryState.err);
+            } imElEnd(c, el.DIV);
             imElBegin(c, el.BUTTON); {
                 imStr(c, "retry");
                 if (hasMouseClick(c)) {
@@ -1556,9 +1568,12 @@ function imHot(
             im.IfElse(c);
 
             im.HotReloadBlockBegin(c, hotState.entries); {
-                const parentCount = c.parentStack.length;
-                x(c);
-                assert(parentCount === c.parentStack.length, "Stack pushes and stack pops don't match");
+                // Prevents user code popping off the hot-reload container from the UI stack
+                im.pushParent(c, imHot, hotState); {
+                    const parentCount = c.parentStack.length;
+                    x(c);
+                    assert(parentCount === c.parentStack.length, "Stack pushes and stack pops don't match");
+                } im.popParent(c, imHot);
             } im.HotReloadBlockEnd(c, hotState.entries);
 
             hotState.recovers = 0;
@@ -1581,6 +1596,8 @@ function imHot(
             // you know what you're doing
         }
     } im.TryEnd(c, tryState);
+
+    return hotState;
 }
 
 

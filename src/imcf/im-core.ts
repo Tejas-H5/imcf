@@ -423,31 +423,39 @@ function pushParent<T>(c: ImCache, type: TypeId<T>, val: T) {
     parents.push(val);    // Actual value.
 }
 
-function popParent<T>(c: ImCache, type: TypeId<T>) {
+function popParent<T>(c: ImCache, type: TypeId<T>): T {
     const parents = c.parentStack;
-    assert(parents[parents.length - 2] === type);
+    const currentType = parents[parents.length - 2];
+    if (currentType !== type) {
+        throw new Error(
+            "Couldn't couldn't pop type " + type.name + " - there is currently a " +
+            ((currentType as TypeId<unknown>)?.name ?? "??") + " here"
+        );
+    }
+    const value = parents[parents.length - 1];
 
     // NOTE: this is apparently very slightly faster than parents.length - 2.
     parents.pop();
     parents.pop();
+    return value as T;
 }
 
 function getParent<T>(c: ImCache, type: TypeId<T>): T {
-    const parents = c.parentStack;
-
-    assert(parents.length > 0);
-    if (!checkOrPatchTypeId(parents, parents.length - 2, type)) {
-        throw new Error("Make sure you're calling this immediate-mode function within the scope for " + type.name)
-    }
-
-    return parents[parents.length - 1] as T;
+    const parent = getParentOrUndefined(c, type);
+    assert(!!parent);
+    return parent;
 }
 
 function getParentOrUndefined<T>(c: ImCache, type: TypeId<T>): T | undefined {
     const parents = c.parentStack;
-    if (parents[parents.length - 2] === type) {
-        return parents[parents.length - 1] as T;
+
+    for (let i = parents.length; i > 0; i -= 2) {
+        if (!checkOrPatchTypeId(parents, i - 2, type)) {
+            continue;
+        }
+        return parents[i - 1] as T;
     }
+
     return undefined;
 }
 
