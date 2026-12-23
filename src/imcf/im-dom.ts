@@ -1,4 +1,3 @@
-import { imMain } from "examples/examples";
 import { assert } from "./assert";
 import { EL } from "./el";
 import { EL_SVG } from "./elsvg";
